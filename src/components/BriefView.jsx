@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Snowflake,
   Users,
@@ -16,6 +16,9 @@ import {
   Aperture,
   Video,
   Clock,
+  Play,
+  ExternalLink,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { resizeImageDataUrl } from '../lib/nestWebRtc.js';
 import SnowCharts from './SnowCharts.jsx';
@@ -68,12 +71,54 @@ export default function BriefView({
   onSnapCamera,
   onSnapAllCameras,
   onWatchLive,
+  getAuthHeaders,
   busyAction,
 }) {
   const [showPhotoUpload, setShowPhotoUpload] = useState(false);
   const [todayImg, setTodayImg] = useState('');
   const [baseImg, setBaseImg] = useState('');
   const [lightbox, setLightbox] = useState(null);
+  const [mediaLoadingId, setMediaLoadingId] = useState('');
+  const [mediaError, setMediaError] = useState('');
+
+  useEffect(() => {
+    const objUrl = lightbox?.objectUrl;
+    return () => {
+      if (objUrl) {
+        URL.revokeObjectURL(objUrl);
+      }
+    };
+  }, [lightbox?.objectUrl]);
+
+  const openVisitMedia = async (visit, kind) => {
+    if (!visit?.eventId) return;
+    setMediaError('');
+    setMediaLoadingId(`${visit.eventId}:${kind}`);
+    try {
+      const headers = getAuthHeaders ? await getAuthHeaders() : {};
+      const qs = kind === 'thumb' ? '?kind=thumb' : '';
+      const res = await fetch(`/api/events/${encodeURIComponent(visit.eventId)}/media${qs}`, { headers });
+      if (!res.ok) {
+        throw new Error(kind === 'clip' ? 'Clip preview is no longer available.' : 'Snapshot is no longer available.');
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const isVideo = kind === 'clip' && blob.type.toLowerCase().includes('video');
+      const camLabel = Array.isArray(visit.cameras) && visit.cameras.length > 0 ? visit.cameras.join(' → ') : 'Lakehouse Camera';
+      setLightbox({
+        src: objectUrl,
+        objectUrl,
+        isVideo,
+        title: `${camLabel} · ${visit.timeRange || ''}`.trim(),
+        subtitle: visit.summary || '',
+        googleHomeUrl: 'https://home.google.com/cameras',
+      });
+    } catch (err) {
+      setMediaError(err?.message || 'Could not load camera clip.');
+    } finally {
+      setMediaLoadingId('');
+    }
+  };
 
   const visits = Array.isArray(brief?.deduplicatedVisits) ? brief.deduplicatedVisits : [];
   const animals = Array.isArray(brief?.animalBreakdown) ? brief.animalBreakdown : [];
@@ -688,38 +733,116 @@ export default function BriefView({
           </span>
         </div>
 
+        {mediaError && (
+          <div className="mb-3 rounded-lg border px-3 py-2 text-xs" style={{ background: 'var(--error-bg)', borderColor: 'var(--error-border)', color: 'var(--error-text)' }}>
+            {mediaError}
+          </div>
+        )}
+
         {visits.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)] py-4">No activity recorded today.</p>
         ) : (
           <div className="divide-y divide-[var(--border-subtle)]">
-            {visits.map((visit, idx) => (
-              <div key={`${visit.timeRange}-${idx}`} className="py-3.5 first:pt-0 last:pb-0 flex gap-3.5 items-start">
-                <div className="w-8 h-8 rounded-lg hp-well flex items-center justify-center shrink-0 mt-0.5">
-                  <VisitIcon category={visit.category} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
-                    <span className="font-mono-num font-semibold text-[var(--accent-primary)]">
-                      {visit.timeRange}
-                    </span>
-                    {Array.isArray(visit.cameras) && visit.cameras.length > 0 && (
-                      <span className="inline-flex flex-wrap items-center gap-1 text-[var(--text-muted)]">
-                        {visit.cameras.map((cam, cIdx) => (
-                          <React.Fragment key={`${cam}-${cIdx}`}>
-                            <span>{cam}</span>
-                            {cIdx < visit.cameras.length - 1 && <ArrowRight className="w-3 h-3 opacity-60" />}
-                          </React.Fragment>
-                        ))}
+            {visits.map((visit, idx) => {
+              const firstCamName = Array.isArray(visit.cameras) && visit.cameras.length > 0
+                ? String(visit.cameras[0]).trim().toLowerCase()
+                : '';
+              const matchedCam =
+                (visit.cameraId && cameras.find((c) => c.id === visit.cameraId)) ||
+                (firstCamName && cameras.find((c) => String(c.name || '').trim().toLowerCase() === firstCamName)) ||
+                null;
+              const isClipLoading = Boolean(visit.eventId && mediaLoadingId === `${visit.eventId}:clip`);
+              const isThumbLoading = Boolean(visit.eventId && mediaLoadingId === `${visit.eventId}:thumb`);
+
+              return (
+                <div key={`${visit.timeRange}-${idx}`} className="py-3.5 first:pt-0 last:pb-0 flex gap-3.5 items-start">
+                  <div className="w-8 h-8 rounded-lg hp-well flex items-center justify-center shrink-0 mt-0.5">
+                    <VisitIcon category={visit.category} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
+                      <span className="font-mono-num font-semibold text-[var(--accent-primary)]">
+                        {visit.timeRange}
                       </span>
+                      {Array.isArray(visit.cameras) && visit.cameras.length > 0 && (
+                        <span className="inline-flex flex-wrap items-center gap-1 text-[var(--text-muted)]">
+                          {visit.cameras.map((cam, cIdx) => (
+                            <React.Fragment key={`${cam}-${cIdx}`}>
+                              <span>{cam}</span>
+                              {cIdx < visit.cameras.length - 1 && <ArrowRight className="w-3 h-3 opacity-60" />}
+                            </React.Fragment>
+                          ))}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                      {visit.summary}
+                    </p>
+                    {!isSample && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {visit.hasClip && visit.eventId ? (
+                          <button
+                            type="button"
+                            onClick={() => openVisitMedia(visit, 'clip')}
+                            disabled={Boolean(mediaLoadingId)}
+                            className="inline-flex items-center gap-1 rounded-lg hp-btn-primary disabled:opacity-60 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                          >
+                            {isClipLoading ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Play className="w-3 h-3" />
+                            )}
+                            <span>Watch Clip</span>
+                          </button>
+                        ) : visit.hasMedia && visit.eventId ? (
+                          <button
+                            type="button"
+                            onClick={() => openVisitMedia(visit, 'thumb')}
+                            disabled={Boolean(mediaLoadingId)}
+                            className="inline-flex items-center gap-1 rounded-lg hp-btn-ghost disabled:opacity-60 px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                          >
+                            {isThumbLoading ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <ImageIcon className="w-3 h-3" />
+                            )}
+                            <span>View Snapshot</span>
+                          </button>
+                        ) : null}
+                        {matchedCam?.sdmDeviceId && onWatchLive && (
+                          <button
+                            type="button"
+                            onClick={() => onWatchLive(matchedCam)}
+                            className="inline-flex items-center gap-1 rounded-lg hp-btn-ghost px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                            title={`Watch ${matchedCam.name} live`}
+                          >
+                            <Video className="w-3 h-3" />
+                            <span>Live</span>
+                          </button>
+                        )}
+                        <a
+                          href="https://home.google.com/cameras"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg hp-btn-ghost px-2.5 py-1 text-[11px] font-medium"
+                          title={`Open Google Home camera history (check around ${visit.timeRange})`}
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Google Home</span>
+                        </a>
+                      </div>
                     )}
                   </div>
-                  <p className="text-sm text-[var(--text-secondary)] mt-0.5 leading-relaxed">
-                    {visit.summary}
-                  </p>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
+        )}
+
+        {!isSample && visits.length > 0 && (
+          <p className="mt-4 pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
+            Nest clip previews &amp; snapshots appear here automatically when captured; open Google Home for full Nest Aware timeline history.
+          </p>
         )}
       </div>
 
@@ -734,7 +857,18 @@ export default function BriefView({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="relative bg-black">
-              <img src={lightbox.src} alt={lightbox.title} className="w-full max-h-[70vh] object-contain" />
+              {lightbox.isVideo ? (
+                <video
+                  src={lightbox.src}
+                  controls
+                  autoPlay
+                  playsInline
+                  loop
+                  className="w-full max-h-[70vh] object-contain bg-black"
+                />
+              ) : (
+                <img src={lightbox.src} alt={lightbox.title} className="w-full max-h-[70vh] object-contain" />
+              )}
               <button
                 type="button"
                 onClick={() => setLightbox(null)}
@@ -744,10 +878,23 @@ export default function BriefView({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4">
-              <div className="text-sm font-semibold text-[var(--text-primary)]">{lightbox.title}</div>
-              {lightbox.subtitle && (
-                <div className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">{lightbox.subtitle}</div>
+            <div className="p-4 flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-[var(--text-primary)]">{lightbox.title}</div>
+                {lightbox.subtitle && (
+                  <div className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">{lightbox.subtitle}</div>
+                )}
+              </div>
+              {lightbox.googleHomeUrl && (
+                <a
+                  href={lightbox.googleHomeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg hp-btn-ghost px-3 py-1.5 text-xs font-medium shrink-0"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Google Home History</span>
+                </a>
               )}
             </div>
           </div>

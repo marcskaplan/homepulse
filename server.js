@@ -45,6 +45,7 @@ import {
 import {
   captureNestFrameServerSide,
   extractFrameFromMp4Buffer,
+  launchCaptureBrowser,
 } from './lib/nestCapture.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -777,6 +778,152 @@ app.post('/api/cameras/snapshot', requireAuth, analyzeRateLimit, largeJson, asyn
   }
 });
 
+const MAX_EVENT_CLIP_BYTES = 650 * 1024;
+
+async function pruneCameraEventMediaForOwner(ownerId, keepCount = 30) {
+  try {
+    const snap = await db.collection('cameraEventMedia').where('ownerId', '==', ownerId).limit(120).get();
+    if (snap.empty || snap.size <= keepCount) return;
+    const rows = snap.docs.map((d) => {
+      const data = d.data() || {};
+      return {
+        ref: d.ref,
+        sortKey: String(data.occurredAt || data.createdAt || ''),
+      };
+    });
+    rows.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+    const toDelete = rows.slice(keepCount).map((r) => r.ref);
+    for (let i = 0; i < toDelete.length; i += 400) {
+      const batch = db.batch();
+      for (const ref of toDelete.slice(i, i + 400)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn(`Event media prune skipped for owner=${ownerId}:`, err?.message || 'error');
+  }
+}
+
+async function saveEventMedia({ eventDocId, ownerId, cameraId, cameraName, occurredAt, mp4Buffer, thumbnailDataUrl }) {
+  try {
+    const safeThumb = sanitizeThumbnailDataUrl(thumbnailDataUrl);
+    const hasValidMp4 =
+      Buffer.isBuffer(mp4Buffer) &&
+      mp4Buffer.length >= 256 &&
+      mp4Buffer.length <= MAX_EVENT_CLIP_BYTES;
+
+    if (!hasValidMp4 && !safeThumb) {
+      return { hasMedia: false, hasClip: false, mediaType: '' };
+    }
+
+    const mediaRef = db.collection('cameraEventMedia').doc(eventDocId);
+    const nowIso = new Date().toISOString();
+
+    if (hasValidMp4) {
+      await mediaRef.set(
+        {
+          ownerId,
+          cameraId: String(cameraId || '').slice(0, 128),
+          cameraName: (String(cameraName || '').trim() || 'Lakehouse Camera').slice(0, 80),
+          occurredAt: occurredAt || nowIso,
+          mediaType: 'video/mp4',
+          clipBase64: mp4Buffer.toString('base64'),
+          ...(safeThumb ? { thumbnailDataUrl: safeThumb } : {}),
+          createdAt: nowIso,
+        },
+        { merge: true }
+      );
+      pruneCameraEventMediaForOwner(ownerId, 30).catch(() => null);
+      return { hasMedia: true, hasClip: true, mediaType: 'video/mp4' };
+    }
+
+    // Still image: do not downgrade an existing MP4 clip preview for the same session.
+    const existing = await mediaRef.get();
+    if (existing.exists && existing.data()?.mediaType === 'video/mp4') {
+      return { hasMedia: true, hasClip: true, mediaType: 'video/mp4' };
+    }
+
+    await mediaRef.set(
+      {
+        ownerId,
+        cameraId: String(cameraId || '').slice(0, 128),
+        cameraName: (String(cameraName || '').trim() || 'Lakehouse Camera').slice(0, 80),
+        occurredAt: occurredAt || nowIso,
+        mediaType: 'image/jpeg',
+        thumbnailDataUrl: safeThumb,
+        createdAt: nowIso,
+      },
+      { merge: true }
+    );
+    pruneCameraEventMediaForOwner(ownerId, 30).catch(() => null);
+    return { hasMedia: true, hasClip: false, mediaType: 'image/jpeg' };
+  } catch (err) {
+    console.warn(`saveEventMedia skipped for event=${eventDocId}:`, err?.message || 'error');
+    return { hasMedia: false, hasClip: false, mediaType: '' };
+  }
+}
+
+app.get('/api/events/:eventId/media', requireAuth, weatherRateLimit, async (req, res) => {
+  try {
+    const eventId = String(req.params.eventId || '').trim();
+    if (!isValidSingleSegmentId(eventId, 128)) {
+      return res.status(400).json({ error: 'Invalid eventId.' });
+    }
+    const snap = await db.collection('cameraEventMedia').doc(eventId).get();
+    if (!snap.exists) {
+      return res.status(404).json({ error: 'Event media not found.' });
+    }
+    const media = snap.data() || {};
+    const access = await canAccessOwnerResources(req.user, media.ownerId);
+    if (!access.allowed) {
+      return res.status(404).json({ error: 'Event media not found.' });
+    }
+
+    const wantThumb = req.query.kind === 'thumb';
+    if (wantThumb || media.mediaType !== 'video/mp4' || !media.clipBase64) {
+      const dataUrl = String(media.thumbnailDataUrl || '');
+      const match = dataUrl.match(/^data:(image\/(?:jpeg|webp));base64,(.+)$/i);
+      if (!match) {
+        return res.status(404).json({ error: 'Snapshot not available.' });
+      }
+      const imgBuf = Buffer.from(match[2], 'base64');
+      res.setHeader('Content-Type', match[1].toLowerCase());
+      res.setHeader('Content-Length', String(imgBuf.length));
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      return res.status(200).send(imgBuf);
+    }
+
+    const mp4Buf = Buffer.from(String(media.clipBase64), 'base64');
+    const totalLength = mp4Buf.length;
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+
+    const rangeHeader = req.headers.range;
+    if (typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+      const rangeParts = rangeHeader.slice(6).split('-');
+      const start = rangeParts[0] === '' ? 0 : Number.parseInt(rangeParts[0], 10);
+      const endRaw = rangeParts[1] === '' ? totalLength - 1 : Number.parseInt(rangeParts[1], 10);
+      const end = Math.min(Number.isFinite(endRaw) ? endRaw : totalLength - 1, totalLength - 1);
+      if (!Number.isFinite(start) || start < 0 || start > end || start >= totalLength) {
+        res.setHeader('Content-Range', `bytes */${totalLength}`);
+        return res.status(416).end();
+      }
+      const chunk = mp4Buf.subarray(start, end + 1);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${totalLength}`);
+      res.setHeader('Content-Length', String(chunk.length));
+      return res.status(206).send(chunk);
+    }
+
+    res.setHeader('Content-Length', String(totalLength));
+    return res.status(200).send(mp4Buf);
+  } catch (err) {
+    console.error('events/media error:', err?.message || err);
+    return res.status(500).json({ error: 'Could not load event media.' });
+  }
+});
+
 app.post('/api/events/analyze', requireAuth, analyzeRateLimit, largeJson, async (req, res) => {
   try {
     const ownerId = req.user.uid;
@@ -805,6 +952,20 @@ app.post('/api/events/analyze', requireAuth, analyzeRateLimit, largeJson, async 
     });
 
     const nowIso = new Date().toISOString();
+    const evRef = db.collection('cameraEvents').doc();
+    const safeThumb = sanitizeThumbnailDataUrl(imageBase64);
+    let mediaMeta = { hasMedia: false, hasClip: false, mediaType: '' };
+    if (safeThumb) {
+      mediaMeta = await saveEventMedia({
+        eventDocId: evRef.id,
+        ownerId,
+        cameraId: verifiedCameraId,
+        cameraName: String(cameraName).slice(0, 80),
+        occurredAt: eventIso,
+        thumbnailDataUrl: safeThumb,
+      });
+    }
+
     const record = {
       ownerId,
       cameraId: verifiedCameraId,
@@ -816,11 +977,14 @@ app.post('/api/events/analyze', requireAuth, analyzeRateLimit, largeJson, async 
       summary: extracted.summary,
       notable: Boolean(extracted.notable),
       source: 'manual',
+      hasMedia: mediaMeta.hasMedia,
+      hasClip: mediaMeta.hasClip,
+      mediaType: mediaMeta.mediaType,
       createdAt: nowIso,
     };
 
-    const ref = await db.collection('cameraEvents').add(record);
-    return res.json({ id: ref.id, ...record, mode: extracted.mode });
+    await evRef.set(record);
+    return res.json({ id: evRef.id, ...record, mode: extracted.mode });
   } catch (err) {
     console.error('events/analyze error:', err);
     return sendSafeError(res, err, 'Event analysis failed.');
@@ -2049,11 +2213,28 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
         const todayKey = getTodayDateKey(settings.timezone);
         const accessToken = await getTokenFor(ownerId);
         let imageBase64 = null;
+        let clipMp4Buffer = null;
 
-        if (accessToken && ev.kind === 'clip_preview' && ev.previewUrl && (visionActive || isFreshEvent)) {
+        if (accessToken && ev.kind === 'clip_preview' && ev.previewUrl) {
           try {
             const mp4Buf = await downloadClipPreview(ev.previewUrl, accessToken);
+            clipMp4Buffer = mp4Buf;
             imageBase64 = await extractFrameFromMp4Buffer(mp4Buf, 15000);
+            const safeThumb = sanitizeThumbnailDataUrl(imageBase64);
+            if (safeThumb) {
+              const snapIso = new Date().toISOString();
+              await db.collection('cameraSnapshots').add({
+                ownerId,
+                cameraId: cam.id,
+                cameraName: (cam.name || 'Lakehouse Camera').slice(0, 80),
+                dateKey,
+                capturedAt: occurredIso,
+                thumbnailDataUrl: safeThumb,
+                source: 'clip_preview',
+                createdAt: snapIso,
+              });
+              pruneCameraSnapshotsForOwner(ownerId, 4).catch(() => null);
+            }
           } catch (clipErr) {
             console.error('pubsub clip preview extract skipped:', clipErr?.message || clipErr);
           }
@@ -2066,6 +2247,21 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
               const imgBuf = await downloadEventImage(url, imgToken);
               if (imgBuf.length >= 128 && imgBuf.length <= 2 * 1024 * 1024) {
                 imageBase64 = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
+                const safeThumb = sanitizeThumbnailDataUrl(imageBase64);
+                if (safeThumb) {
+                  const snapIso = new Date().toISOString();
+                  await db.collection('cameraSnapshots').add({
+                    ownerId,
+                    cameraId: cam.id,
+                    cameraName: (cam.name || 'Lakehouse Camera').slice(0, 80),
+                    dateKey,
+                    capturedAt: occurredIso,
+                    thumbnailDataUrl: safeThumb,
+                    source: 'event_image',
+                    createdAt: snapIso,
+                  });
+                  pruneCameraSnapshotsForOwner(ownerId, 4).catch(() => null);
+                }
               }
             }
           } catch {
@@ -2084,7 +2280,7 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
             const captured = await captureNestFrameServerSide({
               deviceName: cam.sdmDeviceId,
               accessToken,
-              timeoutMs: 14000,
+              timeoutMs: 16000,
             });
             const safeThumb = sanitizeThumbnailDataUrl(captured?.dataUrl);
             if (safeThumb) {
@@ -2136,15 +2332,30 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
         const nowIso = new Date().toISOString();
         const sessionKey = String(ev.eventSessionId || ev.eventThreadId || '').slice(0, 200);
         const dedupSeed = sessionKey || String(ev.eventId || ev.messageId || '');
+        const evRef = dedupSeed
+          ? db.collection('cameraEvents').doc(
+              `nest_${crypto
+                .createHash('sha256')
+                .update(`${ownerId}:${cam.id}:${dedupSeed}`)
+                .digest('hex')
+                .slice(0, 28)}`
+            )
+          : db.collection('cameraEvents').doc();
+
+        let mediaMeta = { hasMedia: false, hasClip: false, mediaType: '' };
+        if (clipMp4Buffer || imageBase64) {
+          mediaMeta = await saveEventMedia({
+            eventDocId: evRef.id,
+            ownerId,
+            cameraId: cam.id,
+            cameraName: cam.name,
+            occurredAt: occurredIso,
+            mp4Buffer: clipMp4Buffer,
+            thumbnailDataUrl: sanitizeThumbnailDataUrl(imageBase64),
+          });
+        }
 
         if (dedupSeed) {
-          const docId = `nest_${crypto
-            .createHash('sha256')
-            .update(`${ownerId}:${cam.id}:${dedupSeed}`)
-            .digest('hex')
-            .slice(0, 28)}`;
-          const evRef = db.collection('cameraEvents').doc(docId);
-
           await db.runTransaction(async (tx) => {
             const snap = await tx.get(evRef);
             if (!snap.exists) {
@@ -2160,6 +2371,9 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
                 notable: Boolean(extracted.notable),
                 source: 'nest_pubsub',
                 analysisMode: extracted.mode || '',
+                hasMedia: mediaMeta.hasMedia,
+                hasClip: mediaMeta.hasClip,
+                mediaType: mediaMeta.mediaType,
                 ...(sessionKey ? { eventSessionId: sessionKey } : {}),
                 createdAt: nowIso,
               });
@@ -2184,6 +2398,12 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
             const prevTs = Date.parse(prev.occurredAt || '') || Infinity;
             const nextTs = Date.parse(occurredIso) || Infinity;
             const earliestOccurredAt = nextTs < prevTs ? occurredIso : (prev.occurredAt || occurredIso);
+            const mergedHasClip = Boolean(prev.hasClip || mediaMeta.hasClip);
+            const mergedHasMedia = Boolean(prev.hasMedia || mediaMeta.hasMedia || mergedHasClip);
+            const mergedMediaType =
+              mergedHasClip
+                ? 'video/mp4'
+                : (prev.mediaType || mediaMeta.mediaType || '');
 
             tx.update(evRef, {
               eventType: mergedEventType,
@@ -2191,11 +2411,14 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
               summary: preferNext ? extracted.summary : (prev.summary || extracted.summary),
               notable: Boolean(prev.notable || extracted.notable),
               occurredAt: earliestOccurredAt,
+              hasMedia: mergedHasMedia,
+              hasClip: mergedHasClip,
+              mediaType: mergedMediaType,
               ...(preferNext && extracted.mode ? { analysisMode: extracted.mode } : {}),
             });
           });
         } else {
-          await db.collection('cameraEvents').add({
+          await evRef.set({
             ownerId,
             cameraId: cam.id,
             cameraName: cam.name,
@@ -2207,6 +2430,9 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
             notable: Boolean(extracted.notable),
             source: 'nest_pubsub',
             analysisMode: extracted.mode || '',
+            hasMedia: mediaMeta.hasMedia,
+            hasClip: mediaMeta.hasClip,
+            mediaType: mediaMeta.mediaType,
             createdAt: nowIso,
           });
         }
@@ -2279,7 +2505,16 @@ async function runAutomatedSnowCheckForOwner(ownerId) {
   const weather = await fetchLakehouseWeather(
     settings.latitude ?? 44.31,
     settings.longitude ?? -74.13
-  );
+  ).catch((weatherErr) => {
+    console.warn(`Auto snow weather lookup failed for owner=${ownerId}:`, weatherErr?.message || weatherErr);
+    return {
+      temperatureF: previousRow?.temperatureF ?? 32,
+      snowfall1hInches: 0,
+      snowfall24hInches: previousRow?.weatherApiSnowInches ?? 0,
+      snowDepthInches: previousRow?.weatherDepthInches ?? 0,
+      conditionLabel: 'Weather station temporarily rate-limited',
+    };
+  });
 
   let nestStatus = 'weather_only';
   let captureProtocol = '';
@@ -2308,47 +2543,67 @@ async function runAutomatedSnowCheckForOwner(ownerId) {
     if (accessToken) {
       const captureBudgetStart = Date.now();
       const MAX_CAPTURE_BUDGET_MS = 115000;
+      let sharedBrowser = null;
 
-      for (const cam of camerasToSnap) {
-        const isSnowCam = cam.id === snowCam?.id;
-        if (!isSnowCam && Date.now() - captureBudgetStart > MAX_CAPTURE_BUDGET_MS) {
-          console.log(`Auto hourly snap budget reached for owner=${ownerId}; snapped ${snappedCameraIds.length}/${camerasToSnap.length}`);
-          break;
-        }
+      try {
         try {
-          const captured = await captureNestFrameServerSide({
-            deviceName: cam.sdmDeviceId,
-            accessToken,
-            timeoutMs: isSnowCam ? 24000 : 18000,
-          });
-          const safeThumb = sanitizeThumbnailDataUrl(captured?.dataUrl);
-          if (safeThumb) {
-            const snapIso = new Date().toISOString();
-            await db.collection('cameraSnapshots').add({
-              ownerId,
-              cameraId: cam.id,
-              cameraName: (cam.name || 'Lakehouse Camera').slice(0, 80),
-              dateKey,
-              capturedAt: snapIso,
-              thumbnailDataUrl: safeThumb,
-              source: 'hourly_auto',
-              createdAt: snapIso,
+          sharedBrowser = await launchCaptureBrowser();
+        } catch (launchErr) {
+          console.error(`Auto hourly browser launch failed for owner=${ownerId}:`, launchErr?.message || 'error');
+        }
+
+        for (let idx = 0; idx < camerasToSnap.length; idx += 1) {
+          const cam = camerasToSnap[idx];
+          const isSnowCam = cam.id === snowCam?.id;
+          if (!isSnowCam && Date.now() - captureBudgetStart > MAX_CAPTURE_BUDGET_MS) {
+            console.log(`Auto hourly snap budget reached for owner=${ownerId}; snapped ${snappedCameraIds.length}/${camerasToSnap.length}`);
+            break;
+          }
+          if (idx > 0) {
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+          try {
+            const captured = await captureNestFrameServerSide({
+              deviceName: cam.sdmDeviceId,
+              accessToken,
+              timeoutMs: isSnowCam ? 26000 : 20000,
+              browser: sharedBrowser || undefined,
             });
-            snappedCameraIds.push(cam.id);
-            if (isSnowCam) {
-              capturedThumb = safeThumb;
-              captureProtocol = captured.protocol || '';
-              nestStatus = 'nest_captured';
-              captureSource = 'hourly_camera_ai';
+            const safeThumb = sanitizeThumbnailDataUrl(captured?.dataUrl);
+            if (safeThumb) {
+              const snapIso = new Date().toISOString();
+              await db.collection('cameraSnapshots').add({
+                ownerId,
+                cameraId: cam.id,
+                cameraName: (cam.name || 'Lakehouse Camera').slice(0, 80),
+                dateKey,
+                capturedAt: snapIso,
+                thumbnailDataUrl: safeThumb,
+                source: 'hourly_auto',
+                createdAt: snapIso,
+              });
+              snappedCameraIds.push(cam.id);
+              if (isSnowCam) {
+                capturedThumb = safeThumb;
+                captureProtocol = captured.protocol || '';
+                nestStatus = 'nest_captured';
+                captureSource = 'hourly_camera_ai';
+              }
             }
+          } catch (err) {
+            if (isSnowCam) {
+              nestStatus = 'nest_capture_failed';
+            }
+            console.error(`Auto hourly capture failed for owner=${ownerId} cam=${cam.id}:`, err?.message || 'error');
           }
-        } catch (err) {
-          if (isSnowCam) {
-            nestStatus = 'nest_capture_failed';
-          }
-          console.error(`Auto hourly capture failed for owner=${ownerId} cam=${cam.id}:`, err?.message || 'error');
+        }
+      } finally {
+        if (sharedBrowser) {
+          await sharedBrowser.close().catch(() => null);
         }
       }
+
+      console.log(`Auto hourly capture summary for owner=${ownerId}: snapped ${snappedCameraIds.length}/${camerasToSnap.length} cameras (${Math.round((Date.now() - captureBudgetStart) / 1000)}s)`);
 
       if (snappedCameraIds.length > 0) {
         await pruneCameraSnapshotsForOwner(ownerId, 4);

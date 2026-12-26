@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   addDoc,
@@ -109,6 +109,7 @@ export default function App() {
   const [selectedBriefDate, setSelectedBriefDate] = useState('');
   const [snowHistory, setSnowHistory] = useState([]);
   const [cameraSnapshots, setCameraSnapshots] = useState([]);
+  const [snapshotsLoaded, setSnapshotsLoaded] = useState(false);
   const [familyMembers, setFamilyMembers] = useState([]);
   const [accessContext, setAccessContext] = useState({ role: 'owner', activeOwnerId: '' });
   const [liveCamera, setLiveCamera] = useState(null);
@@ -117,6 +118,11 @@ export default function App() {
   const [nestStatus, setNestStatus] = useState({ connected: false, oauthReady: false });
   const [busyAction, setBusyAction] = useState('');
   const [toast, setToast] = useState(null);
+
+  const autoSnapRunningRef = useRef(false);
+  const autoSnapAttemptedRef = useRef(new Map());
+  const latestStateRef = useRef({ cameras: [], cameraSnapshots: [], busyAction: '', liveCamera: null });
+  latestStateRef.current = { cameras, cameraSnapshots, busyAction, liveCamera };
 
   const isEmbedded = useMemo(() => {
     try {
@@ -193,6 +199,7 @@ export default function App() {
         setSelectedBriefDate('');
         setSnowHistory([]);
         setCameraSnapshots([]);
+        setSnapshotsLoaded(false);
         setFamilyMembers([]);
         setAccessContext({ role: 'owner', activeOwnerId: '' });
         setLiveCamera(null);
@@ -261,6 +268,7 @@ export default function App() {
               const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
               rows.sort((a, b) => String(b.capturedAt || '').localeCompare(String(a.capturedAt || '')));
               setCameraSnapshots(rows);
+              setSnapshotsLoaded(true);
             },
             (err) => handleFirestoreError(err, OperationType.LIST, 'cameraSnapshots')
           )
@@ -627,6 +635,74 @@ export default function App() {
       setBusyAction('');
     }
   };
+
+  useEffect(() => {
+    const isFamily = Boolean(user && accessContext.role === 'family');
+    if (!user || isFamily || !snapshotsLoaded || cameras.length === 0) return undefined;
+
+    const STALE_MS = 55 * 60 * 1000;
+    let cancelled = false;
+
+    const runStaleSnapshotRefresh = async () => {
+      if (cancelled || autoSnapRunningRef.current || document.visibilityState === 'hidden') return;
+      const { cameras: cams, cameraSnapshots: snaps, busyAction: busy, liveCamera: live } = latestStateRef.current;
+      if (busy || live) return;
+
+      const latestByCam = new Map();
+      for (const snap of snaps) {
+        if (!snap?.cameraId) continue;
+        const ts = Date.parse(snap.capturedAt || '') || 0;
+        if (ts > (latestByCam.get(snap.cameraId) || 0)) {
+          latestByCam.set(snap.cameraId, ts);
+        }
+      }
+
+      const now = Date.now();
+      const staleCameras = cams.filter((cam) => {
+        if (!cam?.sdmDeviceId || String(cam.id).startsWith('sample-')) return false;
+        const lastSnapMs = latestByCam.get(cam.id) || 0;
+        if (lastSnapMs > 0 && now - lastSnapMs < STALE_MS) return false;
+        const lastAttemptMs = autoSnapAttemptedRef.current.get(cam.id) || 0;
+        if (lastAttemptMs > 0 && now - lastAttemptMs < STALE_MS) return false;
+        return true;
+      });
+
+      if (staleCameras.length === 0) return;
+
+      autoSnapRunningRef.current = true;
+      try {
+        for (let idx = 0; idx < staleCameras.length; idx += 1) {
+          if (cancelled || document.visibilityState === 'hidden') break;
+          const cam = staleCameras[idx];
+          autoSnapAttemptedRef.current.set(cam.id, Date.now());
+          try {
+            await snapAndSaveCamera(cam);
+          } catch {
+            // silent background refresh; user can always tap Snap manually
+          }
+          if (idx < staleCameras.length - 1) {
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+        }
+      } finally {
+        autoSnapRunningRef.current = false;
+      }
+    };
+
+    const settleTimer = setTimeout(() => {
+      runStaleSnapshotRefresh().catch(() => null);
+    }, 3000);
+    const intervalId = setInterval(() => {
+      runStaleSnapshotRefresh().catch(() => null);
+    }, 60 * 60 * 1000);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(settleTimer);
+      clearInterval(intervalId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, accessContext.role, snapshotsLoaded, cameras.length]);
 
   const handleSnapLiveSnow = async (cam) => {
     const activeUser = await ensureSignedIn();
@@ -1290,6 +1366,7 @@ export default function App() {
             onSnapCamera={handleSnapCamera}
             onSnapAllCameras={handleSnapAllCameras}
             onWatchLive={setLiveCamera}
+            getAuthHeaders={getAuthHeader}
             busyAction={busyAction}
           />
         ) : (
