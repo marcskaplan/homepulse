@@ -1270,7 +1270,7 @@ export default function App() {
             brief={displayBrief}
             briefs={user ? briefs.slice(0, 7) : []}
             onSelectBriefDate={setSelectedBriefDate}
-            geminiCreditsDepleted={health?.geminiApiKeyStatus === 'credits_depleted'}
+            geminiCreditsDepleted={health?.geminiApiKeyStatus === 'credits_depleted' && !health?.geminiVisionActive}
             lakehouseName={settings.lakehouseName || 'Lakehouse'}
             isSample={isSample}
             isFamilyViewer={isFamilyViewer}

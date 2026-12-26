@@ -837,6 +837,7 @@ app.get('/api/health', (_req, res) => {
     geminiConfigured: isGeminiConfigured(),
     geminiVisionActive: gemHealth.visionActive,
     geminiApiKeyStatus: gemHealth.apiKeyStatus,
+    geminiVertexStatus: gemHealth.vertexStatus,
     emailConfigured: isEmailConfigured(),
     nestOAuthReady: Boolean(isNestOAuthReady() && getPinnedCallbackUrl()),
     ntfyReady: true,
