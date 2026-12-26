@@ -1712,7 +1712,7 @@ app.post('/api/nest/webrtc-stop', requireAuth, analyzeRateLimit, async (req, res
   }
 });
 
-async function generateBriefForOwner(ownerId, requestedDateKey) {
+async function generateBriefForOwner(ownerId, requestedDateKey, { useAi = true } = {}) {
   const settingsSnap = await db.collection('lakehouseSettings').doc(ownerId).get();
   const settings = settingsSnap.exists ? settingsSnap.data() : {};
   const dateKey = isValidDateKey(requestedDateKey)
@@ -1750,6 +1750,7 @@ async function generateBriefForOwner(ownerId, requestedDateKey) {
     events,
     snowMeasurement,
     weather,
+    useAi,
   });
 
   const nowIso = new Date().toISOString();
@@ -1916,6 +1917,8 @@ app.post('/api/notify/send', requireAuth, notifyRateLimit, async (req, res) => {
 });
 
 const activeEventCaptures = new Set();
+const lastAiBriefAt = new Map();
+const AI_BRIEF_COOLDOWN_MS = 15 * 60 * 1000;
 
 const EVENT_TYPE_RANK = {
   person: 3,
@@ -2216,13 +2219,23 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
       }
     }
 
-    // Refresh affected dailyBriefs counts so Unique Activity Counts & What Happened stay live.
+    // Refresh affected dailyBriefs counts live; throttle AI narrative rewrites to once per 15 min.
     const refreshPairs = Array.from(touchedOwnerDates).slice(0, 6);
+    const nowMs = Date.now();
+    if (lastAiBriefAt.size > 500) {
+      for (const [k, ts] of lastAiBriefAt.entries()) {
+        if (nowMs - ts >= AI_BRIEF_COOLDOWN_MS) lastAiBriefAt.delete(k);
+      }
+    }
     for (const pair of refreshPairs) {
       const sepIdx = pair.indexOf('|');
       const oid = pair.slice(0, sepIdx);
       const dKey = pair.slice(sepIdx + 1);
-      await generateBriefForOwner(oid, dKey).catch((err) => {
+      const allowAi = nowMs - (lastAiBriefAt.get(pair) || 0) >= AI_BRIEF_COOLDOWN_MS;
+      if (allowAi) {
+        lastAiBriefAt.set(pair, nowMs);
+      }
+      await generateBriefForOwner(oid, dKey, { useAi: allowAi }).catch((err) => {
         console.error(`pubsub brief refresh failed for owner=${oid} date=${dKey}:`, err?.message || err);
       });
     }
