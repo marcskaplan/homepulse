@@ -1,0 +1,359 @@
+{
+  "entities": {
+    "LakehouseSettings": {
+      "title": "Lakehouse Settings",
+      "description": "Per-owner lakehouse location, snowfall reference, delivery preferences, and non-secret Nest project identifier.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "lakehouseName": {
+          "type": "string",
+          "description": "Display name of the lakehouse property",
+          "maxLength": 80
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Lakehouse latitude (-90 to 90)"
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Lakehouse longitude (-180 to 180)"
+        },
+        "timezone": {
+          "type": "string",
+          "description": "IANA timezone name",
+          "maxLength": 64
+        },
+        "briefHourLocal": {
+          "type": "integer",
+          "description": "Hour of day (0-23) to send the daily brief"
+        },
+        "recipientEmail": {
+          "type": "string",
+          "description": "Email address to receive the daily brief",
+          "maxLength": 160
+        },
+        "emailEnabled": {
+          "type": "boolean",
+          "description": "Whether email delivery is enabled"
+        },
+        "ntfyServer": {
+          "type": "string",
+          "description": "HTTPS ntfy server base URL",
+          "maxLength": 160
+        },
+        "ntfyTopic": {
+          "type": "string",
+          "description": "Private ntfy topic slug",
+          "maxLength": 80
+        },
+        "ntfyEnabled": {
+          "type": "boolean",
+          "description": "Whether ntfy Android push delivery is enabled"
+        },
+        "nestProjectId": {
+          "type": "string",
+          "description": "Google Device Access Project ID (non-secret identifier)",
+          "maxLength": 128
+        },
+        "snowReferenceNote": {
+          "type": "string",
+          "description": "Scale reference note for the primary snow camera",
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp when settings were last updated",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "lakehouseName",
+        "latitude",
+        "longitude",
+        "timezone",
+        "briefHourLocal",
+        "recipientEmail",
+        "emailEnabled",
+        "ntfyServer",
+        "ntfyTopic",
+        "ntfyEnabled",
+        "nestProjectId",
+        "snowReferenceNote",
+        "updatedAt"
+      ]
+    },
+    "Camera": {
+      "title": "Camera",
+      "description": "Configured lakehouse Nest camera metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 80 },
+        "sdmDeviceId": { "type": "string", "maxLength": 200 },
+        "captureMode": {
+          "type": "string",
+          "description": "auto, clip_preview, or webrtc",
+          "maxLength": 24
+        },
+        "isSnowReference": { "type": "boolean" },
+        "scaleReferenceNote": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "location",
+        "sdmDeviceId",
+        "captureMode",
+        "isSnowReference",
+        "scaleReferenceNote",
+        "createdAt"
+      ]
+    },
+    "CameraEvent": {
+      "title": "Camera Event",
+      "description": "Structured sighting extracted from a single camera event.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "cameraId": { "type": "string", "maxLength": 128 },
+        "cameraName": { "type": "string", "maxLength": 80 },
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "occurredAt": { "type": "string", "maxLength": 40 },
+        "eventType": { "type": "string", "maxLength": 40 },
+        "entities": {
+          "type": "array",
+          "description": "List of detected entities ({type, label, detail})"
+        },
+        "summary": { "type": "string", "maxLength": 500 },
+        "notable": { "type": "boolean" },
+        "source": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "ownerId",
+        "cameraId",
+        "cameraName",
+        "dateKey",
+        "occurredAt",
+        "eventType",
+        "entities",
+        "summary",
+        "notable",
+        "source",
+        "createdAt"
+      ]
+    },
+    "SnowMeasurement": {
+      "title": "Snow Measurement",
+      "description": "Snowfall depth estimate cross-checked with nearby weather data.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "measuredAt": { "type": "string", "maxLength": 40 },
+        "cameraId": { "type": "string", "maxLength": 128 },
+        "cameraName": { "type": "string", "maxLength": 80 },
+        "hourlySnowInches": { "type": "number" },
+        "newSnowInches": { "type": "number" },
+        "totalDepthInches": { "type": "number" },
+        "weatherHourlySnowInches": { "type": "number" },
+        "weatherApiSnowInches": { "type": "number" },
+        "weatherDepthInches": { "type": "number" },
+        "temperatureF": { "type": "number" },
+        "confidence": { "type": "string", "maxLength": 24 },
+        "reasoning": { "type": "string", "maxLength": 800 },
+        "hourKey": { "type": "string", "maxLength": 16 },
+        "captureSource": { "type": "string", "maxLength": 32 },
+        "thumbnailUrl": { "type": "string", "maxLength": 150000 },
+        "baselineThumbnailUrl": { "type": "string", "maxLength": 150000 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "ownerId",
+        "dateKey",
+        "measuredAt",
+        "cameraId",
+        "newSnowInches",
+        "totalDepthInches",
+        "weatherApiSnowInches",
+        "temperatureF",
+        "confidence",
+        "reasoning",
+        "createdAt"
+      ]
+    },
+    "DailyBrief": {
+      "title": "Daily Brief",
+      "description": "Synthesized property-wide daily summary with deduplicated counts and snowfall recap.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "headline": { "type": "string", "maxLength": 160 },
+        "overviewNarrative": { "type": "string", "maxLength": 1800 },
+        "snowNewInches": { "type": "number" },
+        "snowTotalInches": { "type": "number" },
+        "snowWeatherCrossCheckInches": { "type": "number" },
+        "snowNote": { "type": "string", "maxLength": 600 },
+        "countPeople": { "type": "number" },
+        "countVehicles": { "type": "number" },
+        "countAnimals": { "type": "number" },
+        "countOther": { "type": "number" },
+        "animalBreakdown": { "type": "array" },
+        "deduplicatedVisits": { "type": "array" },
+        "emailSent": { "type": "boolean" },
+        "ntfySent": { "type": "boolean" },
+        "sentAt": { "type": "string", "maxLength": 40 },
+        "latestSnowThumbnail": { "type": "string", "maxLength": 150000 },
+        "baselineSnowThumbnail": { "type": "string", "maxLength": 150000 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "ownerId",
+        "dateKey",
+        "headline",
+        "overviewNarrative",
+        "snowNewInches",
+        "snowTotalInches",
+        "snowWeatherCrossCheckInches",
+        "snowNote",
+        "countPeople",
+        "countVehicles",
+        "countAnimals",
+        "countOther",
+        "animalBreakdown",
+        "deduplicatedVisits",
+        "emailSent",
+        "ntfySent",
+        "sentAt",
+        "createdAt"
+      ]
+    },
+    "CameraSnapshot": {
+      "title": "Camera Snapshot",
+      "description": "Server-written latest frame thumbnail captured from a lakehouse camera.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "cameraId": { "type": "string", "maxLength": 128 },
+        "cameraName": { "type": "string", "maxLength": 80 },
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "capturedAt": { "type": "string", "maxLength": 40 },
+        "thumbnailDataUrl": { "type": "string", "maxLength": 150000 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "ownerId",
+        "cameraId",
+        "cameraName",
+        "dateKey",
+        "capturedAt",
+        "thumbnailDataUrl",
+        "createdAt"
+      ]
+    },
+    "NestCredential": {
+      "title": "Nest Credential",
+      "description": "Server-only Nest OAuth refresh token and Device Access project identifier (denied to all clients).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "refreshToken": { "type": "string", "maxLength": 2048 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "refreshToken", "projectId", "updatedAt"]
+    },
+    "NestOAuthState": {
+      "title": "Nest OAuth State",
+      "description": "Server-only single-use hashed OAuth state nonce for CSRF and replay protection (denied to all clients).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "expiresAt": { "type": "integer" }
+      },
+      "required": ["uid", "projectId", "expiresAt"]
+    },
+    "FamilyAccess": {
+      "title": "Family Access",
+      "description": "Owner-managed read-only family sharing grant keyed by lowercase invited email.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "memberEmail": { "type": "string", "maxLength": 160 },
+        "label": { "type": "string", "maxLength": 60 },
+        "role": { "type": "string", "maxLength": 16 },
+        "receiveBriefEmail": { "type": "boolean" },
+        "addedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "memberEmail", "label", "role", "receiveBriefEmail", "addedAt"]
+    },
+    "SavedLocation": {
+      "title": "Saved Location",
+      "description": "Owner-configured known origin location for traffic checks and route planning to the property.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 240 },
+        "placeId": { "type": "string", "maxLength": 256 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "name", "address", "placeId", "latitude", "longitude", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/lakehouseSettings/{ownerId}": {
+      "schema": "LakehouseSettings",
+      "description": "Owner-scoped lakehouse settings and delivery preferences"
+    },
+    "/cameras/{cameraId}": {
+      "schema": "Camera",
+      "description": "Owner-scoped lakehouse Nest camera configurations (readable by verified family viewers)"
+    },
+    "/savedLocations/{locationId}": {
+      "schema": "SavedLocation",
+      "description": "Owner-scoped known origin locations for live traffic and routing (readable by verified family viewers)"
+    },
+    "/cameraEvents/{eventId}": {
+      "schema": "CameraEvent",
+      "description": "Owner-scoped structured camera event logs (readable by verified family viewers)"
+    },
+    "/snowMeasurements/{measurementId}": {
+      "schema": "SnowMeasurement",
+      "description": "Owner-scoped snowfall depth estimates (readable by verified family viewers)"
+    },
+    "/dailyBriefs/{briefId}": {
+      "schema": "DailyBrief",
+      "description": "Owner-scoped synthesized daily briefs (readable by verified family viewers)"
+    },
+    "/cameraSnapshots/{snapshotId}": {
+      "schema": "CameraSnapshot",
+      "description": "Owner-scoped captured camera frame snapshots (readable by verified family viewers)"
+    },
+    "/familyAccess/{emailKey}": {
+      "schema": "FamilyAccess",
+      "description": "Server-written family sharing grants keyed by lowercase invited email"
+    },
+    "/nestCredentials/{ownerId}": {
+      "schema": "NestCredential",
+      "description": "Server-only Nest OAuth credentials (no client access)"
+    },
+    "/nestOAuthStates/{stateHash}": {
+      "schema": "NestOAuthState",
+      "description": "Server-only single-use OAuth state nonces (no client access)"
+    }
+  }
+}

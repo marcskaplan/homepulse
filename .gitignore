@@ -1,0 +1,16 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Local secrets & project config (use .env.example and firebase-applet-config.example.json)
+.env
+.env.*
+!.env.example
+firebase-applet-config.json
+.firebaserc
+
+# Logs, caches & OS files
+*.log
+.DS_Store
+.firebase/
+.cache/

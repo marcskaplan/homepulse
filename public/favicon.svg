@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1322" />
+      <stop offset="55%" stop-color="#13263d" />
+      <stop offset="100%" stop-color="#0d3b54" />
+    </linearGradient>
+    <radialGradient id="glowGrad" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="pulseGrad" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#22d3ee" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bgGrad)" />
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#glowGrad)" />
+  <rect
+    x="2.6"
+    y="2.6"
+    width="58.8"
+    height="58.8"
+    rx="14.4"
+    fill="none"
+    stroke="rgba(255,255,255,0.14)"
+    stroke-width="1.2"
+  />
+
+  <!-- Cabin side walls -->
+  <path
+    d="M20.5 32.5V46.5M43.5 32.5V46.5"
+    fill="none"
+    stroke="rgba(248,250,252,0.55)"
+    stroke-width="3.2"
+    stroke-linecap="round"
+  />
+
+  <!-- Architectural roofline -->
+  <path
+    d="M14 31L32 14.5L50 31"
+    fill="none"
+    stroke="#f8fafc"
+    stroke-width="4.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Warm amber hearth beacon -->
+  <circle cx="32" cy="24" r="3" fill="#fb923c" />
+
+  <!-- Luminous pulse line -->
+  <path
+    d="M12 41H23L27.5 32L33 49L37.5 37.5L41 41H52"
+    fill="none"
+    stroke="url(#pulseGrad)"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
