@@ -46,6 +46,9 @@ function formatShortDate(dateKey) {
 
 export default function BriefView({
   brief,
+  briefs = [],
+  onSelectBriefDate,
+  geminiCreditsDepleted = false,
   lakehouseName,
   isSample,
   isFamilyViewer = false,
@@ -107,7 +110,9 @@ export default function BriefView({
   const peopleCount = brief?.countPeople ?? 0;
   const vehicleCount = brief?.countVehicles ?? 0;
   const animalCount = brief?.countAnimals ?? 0;
-  const activityMax = Math.max(5, peopleCount + vehicleCount + animalCount);
+  const otherCount = brief?.countOther ?? 0;
+  const classifiedCount = peopleCount + vehicleCount + animalCount;
+  const activityMax = Math.max(5, classifiedCount);
 
   const handlePhotoCheck = async () => {
     await onAnalyzeSnowPhoto({
@@ -207,6 +212,28 @@ export default function BriefView({
         <p className="mt-4 text-sm md:text-[15px] leading-relaxed text-slate-200/90 max-w-3xl">
           {brief?.overviewNarrative}
         </p>
+
+        {!isSample && briefs.length > 1 && onSelectBriefDate && (
+          <div className="mt-4 pt-3 border-t border-white/10 flex items-center gap-1.5 overflow-x-auto hp-scroll-hidden">
+            {briefs.slice(0, 7).map((b) => {
+              const active = b.dateKey === brief?.dateKey;
+              return (
+                <button
+                  key={b.dateKey}
+                  type="button"
+                  onClick={() => onSelectBriefDate(b.dateKey)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-mono-num font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-white text-slate-900 font-semibold'
+                      : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                  }`}
+                >
+                  {formatShortDate(b.dateKey)}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* At-a-Glance: Snowfall Gauges + Activity Ring Dials */}
@@ -414,10 +441,14 @@ export default function BriefView({
         {/* Unique Activity Counts Card */}
         <div className="hp-card rounded-2xl p-4 sm:p-6 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between text-xs uppercase tracking-[0.08em] text-[var(--text-muted)] font-semibold">
+            <div className="flex items-center justify-between gap-2 text-xs uppercase tracking-[0.08em] text-[var(--text-muted)] font-semibold">
               <span>Unique Activity Counts</span>
               <span className="font-mono-num normal-case tracking-normal text-[var(--text-secondary)]">
-                {peopleCount + vehicleCount + animalCount} total
+                {classifiedCount > 0
+                  ? `${classifiedCount} classified${otherCount > 0 ? ` · ${otherCount} motion` : ''}`
+                  : otherCount > 0
+                    ? `${otherCount} motion trigger${otherCount === 1 ? '' : 's'}`
+                    : '0 total'}
               </span>
             </div>
 
@@ -452,9 +483,9 @@ export default function BriefView({
             </div>
           </div>
 
-          <div className="mt-5 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-1.5 min-h-[28px]">
-            {animals.length > 0 ? (
-              animals.map((a) => (
+          <div className="mt-5 pt-3 border-t border-[var(--border-subtle)] flex flex-col gap-2 min-h-[28px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {animals.map((a) => (
                 <span
                   key={a.species}
                   className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium"
@@ -465,20 +496,38 @@ export default function BriefView({
                 >
                   {a.count} {a.species}
                 </span>
-              ))
-            ) : !pubsubReady &&
-              !isSample &&
-              !isFamilyViewer &&
-              peopleCount === 0 &&
-              vehicleCount === 0 &&
-              animalCount === 0 ? (
-              <span className="text-xs font-medium" style={{ color: 'var(--accent-warm)' }}>
-                Connect camera events in Setup to log visits automatically.
-              </span>
-            ) : (
-              <span className="text-xs text-[var(--text-muted)]">
-                Cross-camera deduplicated — no overlapping sightings double-counted.
-              </span>
+              ))}
+              {otherCount > 0 && (
+                <span className="inline-flex items-center rounded-full hp-well px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  {otherCount} general motion / sound trigger{otherCount === 1 ? '' : 's'}
+                </span>
+              )}
+              {animals.length === 0 && otherCount === 0 && (
+                !pubsubReady &&
+                !isSample &&
+                !isFamilyViewer &&
+                classifiedCount === 0 ? (
+                  <span className="text-xs font-medium" style={{ color: 'var(--accent-warm)' }}>
+                    Connect camera events in Setup to log visits automatically.
+                  </span>
+                ) : (
+                  <span className="text-xs text-[var(--text-muted)]">
+                    Cross-camera deduplicated — no overlapping sightings double-counted.
+                  </span>
+                )
+              )}
+            </div>
+            {geminiCreditsDepleted && !isSample && !isFamilyViewer && (
+              <div
+                className="rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug"
+                style={{
+                  background: 'var(--alert-bg)',
+                  borderColor: 'var(--alert-border)',
+                  color: 'var(--alert-text)',
+                }}
+              >
+                Gemini AI Studio prepay credits are depleted — Nest Person &amp; Motion triggers still log automatically, while AI Vehicle/Animal photo classification resumes once Gemini billing is active.
+              </div>
             )}
           </div>
         </div>

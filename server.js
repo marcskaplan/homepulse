@@ -12,7 +12,9 @@ import { fetchLakehouseHazards, fetchSnowSensors } from './lib/sierra.js';
 import {
   analyzeEventFrame,
   analyzeSnowfall,
+  getGeminiHealth,
   isGeminiConfigured,
+  isGeminiVisionActive,
   synthesizeDailyBrief,
 } from './lib/gemini.js';
 import {
@@ -325,16 +327,16 @@ async function syncNestCamerasForOwner(ownerId, projectId, accessToken) {
   return { syncedCount: saved.length, cameras: saved };
 }
 
-function getTodayDateKey(timezone = 'America/New_York') {
+function getTodayDateKey(timezone = 'America/New_York', date = new Date()) {
   try {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: timezone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(new Date());
+    }).format(date);
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    return date.toISOString().slice(0, 10);
   }
 }
 
@@ -829,9 +831,12 @@ app.post('/api/events/analyze', requireAuth, analyzeRateLimit, largeJson, async 
 app.use(smallJson);
 
 app.get('/api/health', (_req, res) => {
+  const gemHealth = getGeminiHealth();
   res.json({
     status: 'ok',
     geminiConfigured: isGeminiConfigured(),
+    geminiVisionActive: gemHealth.visionActive,
+    geminiApiKeyStatus: gemHealth.apiKeyStatus,
     emailConfigured: isEmailConfigured(),
     nestOAuthReady: Boolean(isNestOAuthReady() && getPinnedCallbackUrl()),
     ntfyReady: true,
@@ -1715,7 +1720,7 @@ async function generateBriefForOwner(ownerId, requestedDateKey) {
 
   const [camSnap, evSnap, snowSnap] = await Promise.all([
     db.collection('cameras').where('ownerId', '==', ownerId).limit(50).get(),
-    db.collection('cameraEvents').where('ownerId', '==', ownerId).limit(200).get(),
+    db.collection('cameraEvents').where('ownerId', '==', ownerId).limit(500).get(),
     db.collection('snowMeasurements').where('ownerId', '==', ownerId).limit(50).get(),
   ]);
 
@@ -1909,6 +1914,36 @@ app.post('/api/notify/send', requireAuth, notifyRateLimit, async (req, res) => {
   }
 });
 
+const activeEventCaptures = new Set();
+
+const EVENT_TYPE_RANK = {
+  person: 3,
+  vehicle: 3,
+  animal: 3,
+  sound: 1,
+  motion: 1,
+};
+
+function mergeEventEntities(prevList = [], nextList = []) {
+  const combined = [];
+  const seen = new Set();
+  for (const item of [...(Array.isArray(prevList) ? prevList : []), ...(Array.isArray(nextList) ? nextList : [])]) {
+    const type = String(item?.type || 'other');
+    const label = String(item?.label || '').trim();
+    if (!label) continue;
+    const key = `${type}:${label.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    combined.push({
+      type,
+      label: label.slice(0, 48),
+      detail: String(item?.detail || '').slice(0, 120),
+    });
+  }
+  const specific = combined.filter((e) => e.type !== 'other');
+  return (specific.length > 0 ? specific : combined).slice(0, 12);
+}
+
 // Live Google Nest SDM Pub/Sub Push Webhook (fail-closed OIDC JWT or proxy header token)
 app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
   try {
@@ -1919,7 +1954,7 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
 
     const tokenCache = new Map();
     const settingsCache = new Map();
-    const touchedOwners = new Map();
+    const touchedOwnerDates = new Set();
 
     const getSettingsFor = async (oid) => {
       if (settingsCache.has(oid)) return settingsCache.get(oid);
@@ -1950,154 +1985,244 @@ app.post('/api/nest/pubsub', requirePubSubAuth, async (req, res) => {
     };
 
     let processed = 0;
+    const visionActive = isGeminiVisionActive();
+
     for (const ev of events) {
-      const devMatch = String(ev.deviceName || '').match(/^enterprises\/([^/]+)\/devices\/[^/]+$/);
-      const eventProjectId = devMatch ? devMatch[1] : '';
-      let ownerId = '';
-      let cam = null;
+      try {
+        const devMatch = String(ev.deviceName || '').match(/^enterprises\/([^/]+)\/devices\/[^/]+$/);
+        const eventProjectId = devMatch ? devMatch[1] : '';
+        let ownerId = '';
+        let cam = null;
 
-      if (ev.deviceName && eventProjectId) {
-        const camQuery = await db
-          .collection('cameras')
-          .where('sdmDeviceId', '==', ev.deviceName)
-          .limit(10)
-          .get()
-          .catch(() => null);
-        if (camQuery && !camQuery.empty) {
-          for (const docSnap of camQuery.docs) {
-            const data = docSnap.data();
-            const candidateOwnerId = String(data?.ownerId || '');
-            if (!isValidSingleSegmentId(candidateOwnerId, 128)) continue;
-            const cred = await getCredFor(candidateOwnerId);
-            if (cred && cred.projectId === eventProjectId) {
-              ownerId = candidateOwnerId;
-              cam = { id: docSnap.id, ...data };
-              break;
+        if (ev.deviceName && eventProjectId) {
+          const camQuery = await db
+            .collection('cameras')
+            .where('sdmDeviceId', '==', ev.deviceName)
+            .limit(10)
+            .get()
+            .catch(() => null);
+          if (camQuery && !camQuery.empty) {
+            for (const docSnap of camQuery.docs) {
+              const data = docSnap.data();
+              const candidateOwnerId = String(data?.ownerId || '');
+              if (!isValidSingleSegmentId(candidateOwnerId, 128)) continue;
+              const cred = await getCredFor(candidateOwnerId);
+              if (cred && cred.projectId === eventProjectId) {
+                ownerId = candidateOwnerId;
+                cam = { id: docSnap.id, ...data };
+                break;
+              }
             }
           }
         }
-      }
 
-      if (!ownerId && isValidSingleSegmentId(process.env.NEST_OWNER_UID, 128)) {
-        const fallbackUid = process.env.NEST_OWNER_UID;
-        const fallbackCred = await getCredFor(fallbackUid);
-        if (!eventProjectId || (fallbackCred && fallbackCred.projectId === eventProjectId)) {
-          ownerId = fallbackUid;
-        }
-      }
-      if (!isValidSingleSegmentId(ownerId, 128)) {
-        continue;
-      }
-
-      if (!cam) {
-        cam = {
-          id: 'nest-unknown',
-          name: ev.deviceName.split('/').pop()?.slice(0, 24) || 'Nest Camera',
-          sdmDeviceId: ev.deviceName,
-        };
-      }
-
-      const settings = await getSettingsFor(ownerId);
-      const accessToken = await getTokenFor(ownerId);
-      let imageBase64 = null;
-
-      if (accessToken && ev.kind === 'clip_preview' && ev.previewUrl) {
-        try {
-          const mp4Buf = await downloadClipPreview(ev.previewUrl, accessToken);
-          imageBase64 = await extractFrameFromMp4Buffer(mp4Buf, 15000);
-        } catch (clipErr) {
-          console.error('pubsub clip preview extract skipped:', clipErr?.message || clipErr);
-        }
-      } else if (accessToken && ev.eventId && cam.sdmDeviceId) {
-        try {
-          const imgRes = await generateEventImage(cam.sdmDeviceId, ev.eventId, accessToken);
-          const url = imgRes?.results?.url;
-          const imgToken = imgRes?.results?.token;
-          if (url && imgToken) {
-            const imgBuf = await downloadEventImage(url, imgToken);
-            if (imgBuf.length >= 128 && imgBuf.length <= 2 * 1024 * 1024) {
-              imageBase64 = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
-            }
+        if (!ownerId && isValidSingleSegmentId(process.env.NEST_OWNER_UID, 128)) {
+          const fallbackUid = process.env.NEST_OWNER_UID;
+          const fallbackCred = await getCredFor(fallbackUid);
+          if (!eventProjectId || (fallbackCred && fallbackCred.projectId === eventProjectId)) {
+            ownerId = fallbackUid;
           }
-        } catch {
-          // WebRTC-only cameras do not support CameraEventImage.GenerateImage; fall back to metadata.
         }
-      }
+        if (!isValidSingleSegmentId(ownerId, 128)) {
+          continue;
+        }
 
-      const note =
-        ev.kind === 'clip_preview'
-          ? 'ClipPreview received from Google Nest camera.'
-          : ev.kind === 'person'
-            ? 'Person detected by Nest camera.'
-            : ev.kind === 'chime'
-              ? 'Doorbell pressed.'
-              : 'Motion detected by Nest camera.';
+        if (!cam) {
+          cam = {
+            id: 'nest-unknown',
+            name: ev.deviceName.split('/').pop()?.slice(0, 24) || 'Nest Camera',
+            sdmDeviceId: ev.deviceName,
+          };
+        }
 
-      const extracted = await analyzeEventFrame({
-        cameraName: cam.name,
-        imageBase64: imageBase64 || undefined,
-        notes: note,
-        occurredAt: ev.timestamp,
-      });
+        const parsedTs = ev.timestamp ? Date.parse(ev.timestamp) : NaN;
+        const eventDate = Number.isFinite(parsedTs) ? new Date(parsedTs) : new Date();
+        const occurredIso = eventDate.toISOString();
+        const isFreshEvent = Math.abs(Date.now() - eventDate.getTime()) <= 45000;
 
-      const dateKey = getTodayDateKey(settings.timezone);
-      const nowIso = new Date().toISOString();
-      const sessionKey = String(ev.eventSessionId || ev.eventThreadId || '').slice(0, 200);
+        const settings = await getSettingsFor(ownerId);
+        const dateKey = getTodayDateKey(settings.timezone, eventDate);
+        const todayKey = getTodayDateKey(settings.timezone);
+        const accessToken = await getTokenFor(ownerId);
+        let imageBase64 = null;
 
-      let dedupUpdated = false;
-      if (sessionKey) {
-        const existingSnap = await db
-          .collection('cameraEvents')
-          .where('ownerId', '==', ownerId)
-          .where('cameraId', '==', cam.id)
-          .where('eventSessionId', '==', sessionKey)
-          .limit(1)
-          .get()
-          .catch(() => null);
-        if (existingSnap && !existingSnap.empty) {
-          const existingDoc = existingSnap.docs[0];
-          const prev = existingDoc.data();
-          const hasRicherData =
-            Boolean(imageBase64) ||
-            (prev?.eventType === 'motion' && ev.kind !== 'motion');
-          if (hasRicherData) {
-            await existingDoc.ref.update({
-              eventType: extracted.eventType,
-              entities: extracted.entities,
-              summary: extracted.summary,
-              notable: Boolean(extracted.notable),
-              occurredAt: ev.timestamp,
+        if (accessToken && ev.kind === 'clip_preview' && ev.previewUrl && (visionActive || isFreshEvent)) {
+          try {
+            const mp4Buf = await downloadClipPreview(ev.previewUrl, accessToken);
+            imageBase64 = await extractFrameFromMp4Buffer(mp4Buf, 15000);
+          } catch (clipErr) {
+            console.error('pubsub clip preview extract skipped:', clipErr?.message || clipErr);
+          }
+        } else if (accessToken && ev.eventId && cam.sdmDeviceId && cam.captureMode !== 'webrtc' && visionActive) {
+          try {
+            const imgRes = await generateEventImage(cam.sdmDeviceId, ev.eventId, accessToken);
+            const url = imgRes?.results?.url;
+            const imgToken = imgRes?.results?.token;
+            if (url && imgToken) {
+              const imgBuf = await downloadEventImage(url, imgToken);
+              if (imgBuf.length >= 128 && imgBuf.length <= 2 * 1024 * 1024) {
+                imageBase64 = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
+              }
+            }
+          } catch {
+            // WebRTC-only cameras do not support CameraEventImage.GenerateImage; fall back to live frame / metadata.
+          }
+        } else if (
+          !imageBase64 &&
+          isFreshEvent &&
+          visionActive &&
+          accessToken &&
+          cam.sdmDeviceId &&
+          !activeEventCaptures.has(cam.sdmDeviceId)
+        ) {
+          activeEventCaptures.add(cam.sdmDeviceId);
+          try {
+            const captured = await captureNestFrameServerSide({
+              deviceName: cam.sdmDeviceId,
+              accessToken,
+              timeoutMs: 14000,
             });
+            const safeThumb = sanitizeThumbnailDataUrl(captured?.dataUrl);
+            if (safeThumb) {
+              imageBase64 = safeThumb;
+              const snapIso = new Date().toISOString();
+              await db.collection('cameraSnapshots').add({
+                ownerId,
+                cameraId: cam.id,
+                cameraName: (cam.name || 'Lakehouse Camera').slice(0, 80),
+                dateKey,
+                capturedAt: snapIso,
+                thumbnailDataUrl: safeThumb,
+                source: 'event_auto',
+                createdAt: snapIso,
+              });
+              pruneCameraSnapshotsForOwner(ownerId, 4).catch(() => null);
+            }
+          } catch (liveErr) {
+            console.warn('pubsub fresh live frame capture skipped:', liveErr?.message || liveErr);
+          } finally {
+            activeEventCaptures.delete(cam.sdmDeviceId);
           }
-          dedupUpdated = true;
         }
-      }
 
-      if (!dedupUpdated) {
-        await db.collection('cameraEvents').add({
-          ownerId,
-          cameraId: cam.id,
+        const zoneSuffix =
+          Array.isArray(ev.zones) && ev.zones.length > 0
+            ? ` (zone: ${ev.zones.join(', ')})`
+            : '';
+
+        const note =
+          ev.kind === 'clip_preview'
+            ? `Clip preview recorded on ${cam.name}${zoneSuffix}.`
+            : ev.kind === 'person'
+              ? `Person detected on ${cam.name}${zoneSuffix}.`
+              : ev.kind === 'chime'
+                ? `Doorbell pressed on ${cam.name}${zoneSuffix}.`
+                : ev.kind === 'sound'
+                  ? `Sound detected on ${cam.name}${zoneSuffix}.`
+                  : `Motion detected on ${cam.name}${zoneSuffix}.`;
+
+        const extracted = await analyzeEventFrame({
           cameraName: cam.name,
-          dateKey,
-          occurredAt: ev.timestamp,
-          eventType: extracted.eventType,
-          entities: extracted.entities,
-          summary: extracted.summary,
-          notable: Boolean(extracted.notable),
-          source: 'nest_pubsub',
-          ...(sessionKey ? { eventSessionId: sessionKey } : {}),
-          createdAt: nowIso,
+          imageBase64: imageBase64 || undefined,
+          notes: note,
+          occurredAt: occurredIso,
+          eventKind: ev.kind,
         });
-      }
 
-      touchedOwners.set(ownerId, dateKey);
-      processed += 1;
+        const nowIso = new Date().toISOString();
+        const sessionKey = String(ev.eventSessionId || ev.eventThreadId || '').slice(0, 200);
+        const dedupSeed = sessionKey || String(ev.eventId || ev.messageId || '');
+
+        if (dedupSeed) {
+          const docId = `nest_${crypto
+            .createHash('sha256')
+            .update(`${ownerId}:${cam.id}:${dedupSeed}`)
+            .digest('hex')
+            .slice(0, 28)}`;
+          const evRef = db.collection('cameraEvents').doc(docId);
+
+          await db.runTransaction(async (tx) => {
+            const snap = await tx.get(evRef);
+            if (!snap.exists) {
+              tx.set(evRef, {
+                ownerId,
+                cameraId: cam.id,
+                cameraName: cam.name,
+                dateKey,
+                occurredAt: occurredIso,
+                eventType: extracted.eventType,
+                entities: extracted.entities,
+                summary: extracted.summary,
+                notable: Boolean(extracted.notable),
+                source: 'nest_pubsub',
+                analysisMode: extracted.mode || '',
+                ...(sessionKey ? { eventSessionId: sessionKey } : {}),
+                createdAt: nowIso,
+              });
+              return;
+            }
+
+            const prev = snap.data() || {};
+            const prevRank = EVENT_TYPE_RANK[String(prev.eventType || 'motion')] ?? 0;
+            const nextRank = EVENT_TYPE_RANK[String(extracted.eventType || 'motion')] ?? 0;
+            const preferNext =
+              nextRank > prevRank ||
+              (nextRank === prevRank && Boolean(imageBase64));
+
+            const mergedEntities = mergeEventEntities(prev.entities, extracted.entities);
+            const mergedEventType =
+              mergedEntities.some((e) => e.type === 'person') && !['vehicle', 'animal'].includes(prev.eventType) && !['vehicle', 'animal'].includes(extracted.eventType)
+                ? 'person'
+                : preferNext
+                  ? extracted.eventType
+                  : prev.eventType;
+
+            const prevTs = Date.parse(prev.occurredAt || '') || Infinity;
+            const nextTs = Date.parse(occurredIso) || Infinity;
+            const earliestOccurredAt = nextTs < prevTs ? occurredIso : (prev.occurredAt || occurredIso);
+
+            tx.update(evRef, {
+              eventType: mergedEventType,
+              entities: mergedEntities,
+              summary: preferNext ? extracted.summary : (prev.summary || extracted.summary),
+              notable: Boolean(prev.notable || extracted.notable),
+              occurredAt: earliestOccurredAt,
+              ...(preferNext && extracted.mode ? { analysisMode: extracted.mode } : {}),
+            });
+          });
+        } else {
+          await db.collection('cameraEvents').add({
+            ownerId,
+            cameraId: cam.id,
+            cameraName: cam.name,
+            dateKey,
+            occurredAt: occurredIso,
+            eventType: extracted.eventType,
+            entities: extracted.entities,
+            summary: extracted.summary,
+            notable: Boolean(extracted.notable),
+            source: 'nest_pubsub',
+            analysisMode: extracted.mode || '',
+            createdAt: nowIso,
+          });
+        }
+
+        touchedOwnerDates.add(`${ownerId}|${dateKey}`);
+        touchedOwnerDates.add(`${ownerId}|${todayKey}`);
+        processed += 1;
+      } catch (eventErr) {
+        console.error('nest/pubsub single-event error:', eventErr?.message || eventErr);
+      }
     }
 
-    // Refresh today's dailyBriefs counts so Unique Activity Counts & What Happened stay live.
-    for (const [oid, dKey] of touchedOwners.entries()) {
+    // Refresh affected dailyBriefs counts so Unique Activity Counts & What Happened stay live.
+    const refreshPairs = Array.from(touchedOwnerDates).slice(0, 6);
+    for (const pair of refreshPairs) {
+      const sepIdx = pair.indexOf('|');
+      const oid = pair.slice(0, sepIdx);
+      const dKey = pair.slice(sepIdx + 1);
       await generateBriefForOwner(oid, dKey).catch((err) => {
-        console.error(`pubsub brief refresh failed for owner=${oid}:`, err?.message || err);
+        console.error(`pubsub brief refresh failed for owner=${oid} date=${dKey}:`, err?.message || err);
       });
     }
 

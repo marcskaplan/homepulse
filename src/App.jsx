@@ -106,6 +106,7 @@ export default function App() {
   const [cameras, setCameras] = useState([]);
   const [savedLocations, setSavedLocations] = useState([]);
   const [briefs, setBriefs] = useState([]);
+  const [selectedBriefDate, setSelectedBriefDate] = useState('');
   const [snowHistory, setSnowHistory] = useState([]);
   const [cameraSnapshots, setCameraSnapshots] = useState([]);
   const [familyMembers, setFamilyMembers] = useState([]);
@@ -189,6 +190,7 @@ export default function App() {
         setCameras([]);
         setSavedLocations([]);
         setBriefs([]);
+        setSelectedBriefDate('');
         setSnowHistory([]);
         setCameraSnapshots([]);
         setFamilyMembers([]);
@@ -955,7 +957,9 @@ export default function App() {
   const isFamilyViewer = Boolean(user && accessContext.role === 'family');
   const visibleTabs = isFamilyViewer ? TABS.filter((t) => t.id !== 'setup') : TABS;
   const displayCameras = user ? cameras : SAMPLE_CAMERAS;
-  const displayBrief = user ? briefs[0] || SAMPLE_BRIEF : SAMPLE_BRIEF;
+  const displayBrief = user
+    ? briefs.find((b) => b.dateKey === selectedBriefDate) || briefs[0] || SAMPLE_BRIEF
+    : SAMPLE_BRIEF;
   const isSample = !user || briefs.length === 0;
   const snowCam = displayCameras.find((c) => c.isSnowReference) || displayCameras[0];
 
@@ -1264,6 +1268,9 @@ export default function App() {
         ) : activeTab === 'brief' || isFamilyViewer ? (
           <BriefView
             brief={displayBrief}
+            briefs={user ? briefs.slice(0, 7) : []}
+            onSelectBriefDate={setSelectedBriefDate}
+            geminiCreditsDepleted={health?.geminiApiKeyStatus === 'credits_depleted'}
             lakehouseName={settings.lakehouseName || 'Lakehouse'}
             isSample={isSample}
             isFamilyViewer={isFamilyViewer}
