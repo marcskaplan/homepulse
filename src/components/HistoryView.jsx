@@ -613,9 +613,9 @@ export default function HistoryView({
       )}
 
       {/* Header & Range Switcher */}
-      <div className="hp-card rounded-2xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="hp-card rounded-2xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="font-semibold text-2xl text-[var(--text-primary)]">
+          <h1 className="font-semibold text-xl sm:text-2xl text-[var(--text-primary)]">
             Weather History
           </h1>
           <p className="text-xs text-[var(--text-muted)] mt-0.5 font-mono-num">
@@ -663,78 +663,78 @@ export default function HistoryView({
       </div>
 
       {/* 4 Summary Telemetry Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="hp-card rounded-2xl p-4 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="hp-card rounded-2xl p-3.5 sm:p-4 space-y-1">
+          <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             <span>Total Snowfall</span>
-            <Snowflake className="w-4 h-4 text-[var(--accent-ice)]" />
+            <Snowflake className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--accent-ice)] shrink-0" />
           </div>
-          <div className="font-mono-num text-3xl font-semibold text-[var(--text-primary)]">
-            {summary.totalSnowfallInches.toFixed(1)}<span className="text-lg text-[var(--text-muted)]">&quot;</span>
+          <div className="font-mono-num text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]">
+            {summary.totalSnowfallInches.toFixed(1)}<span className="text-base sm:text-lg text-[var(--text-muted)]">&quot;</span>
           </div>
-          <div className="text-[11px] text-[var(--text-muted)]">
+          <div className="text-[10.5px] sm:text-[11px] text-[var(--text-muted)] leading-snug">
             {summary.snowDays} snow {summary.snowDays === 1 ? 'day' : 'days'}
             {summary.biggestSnowDayInches > 0 &&
               ` · Peak ${summary.biggestSnowDayInches.toFixed(1)}" on ${formatShortDate(summary.biggestSnowDayDate)}`}
           </div>
         </div>
 
-        <div className="hp-card rounded-2xl p-4 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="hp-card rounded-2xl p-3.5 sm:p-4 space-y-1">
+          <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             <span>Peak Snowpack</span>
-            <MountainSnow className="w-4 h-4 text-[var(--accent-primary)]" />
+            <MountainSnow className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--accent-primary)] shrink-0" />
           </div>
-          <div className="font-mono-num text-3xl font-semibold text-[var(--text-primary)]">
-            {summary.peakSnowDepthInches.toFixed(1)}<span className="text-lg text-[var(--text-muted)]">&quot;</span>
+          <div className="font-mono-num text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]">
+            {summary.peakSnowDepthInches.toFixed(1)}<span className="text-base sm:text-lg text-[var(--text-muted)]">&quot;</span>
           </div>
-          <div className="text-[11px] text-[var(--text-muted)]">
+          <div className="text-[10.5px] sm:text-[11px] text-[var(--text-muted)] leading-snug">
             {summary.peakSnowDepthDate ? `Peak ${formatShortDate(summary.peakSnowDepthDate)}` : 'No measurable pack'}
             {` · Latest ${summary.latestSnowDepthInches.toFixed(1)}"`}
           </div>
         </div>
 
-        <div className="hp-card rounded-2xl p-4 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="hp-card rounded-2xl p-3.5 sm:p-4 space-y-1">
+          <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             <span>Temp Range</span>
-            <Thermometer className="w-4 h-4 text-[var(--accent-warm)]" />
+            <Thermometer className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--accent-warm)] shrink-0" />
           </div>
-          <div className="font-mono-num text-2xl font-semibold flex items-baseline gap-2">
+          <div className="font-mono-num text-xl sm:text-2xl font-semibold flex items-baseline gap-1.5 sm:gap-2">
             <span className="text-[var(--accent-warm)]">
               {summary.highestTempF !== null ? `${Math.round(summary.highestTempF)}°` : '—'}
             </span>
-            <span className="text-sm text-[var(--text-muted)]">/</span>
+            <span className="text-xs sm:text-sm text-[var(--text-muted)]">/</span>
             <span className="text-[var(--accent-primary)]">
               {summary.lowestTempF !== null ? `${Math.round(summary.lowestTempF)}°` : '—'}
             </span>
           </div>
-          <div className="text-[11px] text-[var(--text-muted)]">
+          <div className="text-[10.5px] sm:text-[11px] text-[var(--text-muted)] leading-snug">
             Avg {summary.avgHighF !== null ? `${Math.round(summary.avgHighF)}°` : '—'} /{' '}
-            {summary.avgLowF !== null ? `${Math.round(summary.avgLowF)}°` : '—'} · {summary.freezingDays} freeze days
+            {summary.avgLowF !== null ? `${Math.round(summary.avgLowF)}°` : '—'} · {summary.freezingDays} freeze
           </div>
         </div>
 
-        <div className="hp-card rounded-2xl p-4 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            <span>Precip &amp; Peak Gust</span>
-            <Droplets className="w-4 h-4 text-[var(--accent-ok)]" />
+        <div className="hp-card rounded-2xl p-3.5 sm:p-4 space-y-1">
+          <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <span>Precip &amp; Gust</span>
+            <Droplets className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--accent-ok)] shrink-0" />
           </div>
-          <div className="font-mono-num text-2xl font-semibold text-[var(--text-primary)] flex items-baseline gap-2">
+          <div className="font-mono-num text-xl sm:text-2xl font-semibold text-[var(--text-primary)] flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span>{summary.totalPrecipInches.toFixed(2)}&quot;</span>
-            <span className="text-sm font-normal text-[var(--text-muted)] inline-flex items-center gap-1">
-              <Wind className="w-3.5 h-3.5" />
+            <span className="text-xs sm:text-sm font-normal text-[var(--text-muted)] inline-flex items-center gap-1">
+              <Wind className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               {Math.round(summary.maxWindGustMph)} mph
             </span>
           </div>
-          <div className="text-[11px] text-[var(--text-muted)]">
+          <div className="text-[10.5px] sm:text-[11px] text-[var(--text-muted)] leading-snug">
             {summary.precipDays} wet {summary.precipDays === 1 ? 'day' : 'days'}
-            {summary.maxWindGustDate && ` · Max gust ${formatShortDate(summary.maxWindGustDate)}`}
+            {summary.maxWindGustDate && ` · Max ${formatShortDate(summary.maxWindGustDate)}`}
           </div>
         </div>
       </div>
 
       {/* Real Measured Snowpack Sensors (CA CDEC & USDA SNOTEL) */}
       {snowSensors?.stations?.length > 0 && (
-        <div className="hp-card rounded-2xl p-5 sm:p-6 space-y-3.5">
+        <div className="hp-card rounded-2xl p-4 sm:p-6 space-y-3.5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="font-semibold text-lg text-[var(--text-primary)] inline-flex items-center gap-2">
@@ -838,7 +838,7 @@ export default function HistoryView({
       )}
 
       {/* Filterable Daily Weather Log */}
-      <div className="hp-card rounded-2xl p-5 sm:p-6 space-y-4">
+      <div className="hp-card rounded-2xl p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-semibold text-lg text-[var(--text-primary)]">
@@ -849,8 +849,8 @@ export default function HistoryView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex flex-wrap rounded-xl hp-well p-0.5 gap-0.5">
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
+            <div className="inline-flex flex-nowrap overflow-x-auto hp-scroll-hidden max-w-full rounded-xl hp-well p-0.5 gap-0.5">
               {FILTERS.map((f) => {
                 const active = filterMode === f.id;
                 return (
@@ -861,7 +861,7 @@ export default function HistoryView({
                       setFilterMode(f.id);
                       setShowAllRows(false);
                     }}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-[var(--accent-primary)] text-white dark:text-[#082032] font-semibold'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'

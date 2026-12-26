@@ -270,10 +270,10 @@ export default function ForecastView({
       )}
 
       {/* Current Conditions & 4-Gauge Instrument Cluster */}
-      <div className="hp-card rounded-2xl p-5 sm:p-6 space-y-6">
+      <div className="hp-card rounded-2xl p-4 sm:p-6 space-y-5 sm:space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">
+            <h1 className="text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
               Weather Forecast
             </h1>
             <p className="text-xs text-[var(--text-muted)] mt-0.5 flex flex-wrap items-center gap-x-1.5">
@@ -318,7 +318,7 @@ export default function ForecastView({
         ) : current ? (
           <>
             {/* 4-Gauge Instrument Cluster */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
               <div className="hp-well rounded-2xl px-2 py-4 flex items-center justify-center">
                 <ArcGauge
                   value={Math.round(current.temperatureF)}

@@ -254,7 +254,7 @@ export default function App() {
 
         unsubs.push(
           onSnapshot(
-            query(collection(db, 'cameraSnapshots'), where('ownerId', '==', targetOwnerId), limit(50)),
+            query(collection(db, 'cameraSnapshots'), where('ownerId', '==', targetOwnerId), limit(80)),
             (snap) => {
               const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
               rows.sort((a, b) => String(b.capturedAt || '').localeCompare(String(a.capturedAt || '')));
@@ -966,8 +966,8 @@ export default function App() {
         className="backdrop-blur-xl border-b border-[var(--border-subtle)] sticky top-0 z-20"
         style={{ background: 'var(--bg-header)' }}
       >
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-15 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-5 min-w-0">
             <div className="flex items-center gap-2.5 shrink-0">
               <img
                 src="/favicon.svg"
@@ -998,8 +998,10 @@ export default function App() {
                     return (
                       <button
                         key={tab.id}
+                        title={tab.label}
+                        aria-label={tab.label}
                         onClick={() => setActiveTab(tab.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs sm:text-[13px] font-medium transition cursor-pointer whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs sm:text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                           active
                             ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] font-semibold'
                             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'
@@ -1019,8 +1021,10 @@ export default function App() {
                       return (
                         <button
                           key={tab.id}
+                          title={tab.label}
+                          aria-label={tab.label}
                           onClick={() => setGuestTab(tab.id)}
-                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs sm:text-[13px] font-medium transition cursor-pointer whitespace-nowrap ${
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs sm:text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                             active
                               ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] font-semibold'
                               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'
@@ -1086,7 +1090,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 flex-1">
+      <main className="max-w-5xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex-1">
         {(authError || showOpenInBrowser) && (
           <div
             className="mb-4 rounded-xl border px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-2"
@@ -1116,9 +1120,9 @@ export default function App() {
           </div>
         ) : !user ? (
           guestTab === 'example' ? (
-            <div className="space-y-5">
+            <div className="space-y-4 sm:space-y-5">
               {/* Example Preview Banner & Sub-Tab Switcher */}
-              <div className="hp-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="hp-card rounded-2xl p-3.5 sm:p-5 flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-0.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
@@ -1134,8 +1138,8 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex flex-wrap rounded-xl hp-well p-0.5 gap-0.5">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto max-w-full">
+                  <div className="inline-flex flex-nowrap overflow-x-auto hp-scroll-hidden max-w-full rounded-xl hp-well p-0.5 gap-0.5">
                     {EXAMPLE_SUB_TABS.map((t) => {
                       const Icon = t.icon;
                       const active = exampleSubTab === t.id;
@@ -1144,13 +1148,13 @@ export default function App() {
                           key={t.id}
                           type="button"
                           onClick={() => setExampleSubTab(t.id)}
-                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                             active
                               ? 'bg-[var(--accent-primary)] text-white dark:text-[#082032] font-semibold'
                               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5" />
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
                           <span>{t.label}</span>
                         </button>
                       );
@@ -1159,7 +1163,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleSignIn}
-                    className="inline-flex items-center gap-1.5 rounded-lg hp-btn-primary px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                    className="hidden sm:inline-flex items-center gap-1.5 rounded-lg hp-btn-primary px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <LogIn className="w-3.5 h-3.5" />
                     <span>Sign in</span>

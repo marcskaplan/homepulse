@@ -81,7 +81,7 @@ export function ArcGauge({
         width={size}
         height={size * 0.88}
         viewBox="0 0 128 112"
-        className="overflow-visible"
+        className="overflow-visible max-w-full h-auto"
         role="img"
         aria-label={`${label}: ${displayVal}${unit}`}
       >
@@ -245,7 +245,7 @@ export function WindCompassGauge({
         width={size}
         height={size * 0.88}
         viewBox="0 0 128 118"
-        className="overflow-visible"
+        className="overflow-visible max-w-full h-auto"
         role="img"
         aria-label={`Wind ${speed} mph ${compassLabel}`}
       >

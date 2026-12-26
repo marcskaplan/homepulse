@@ -184,7 +184,7 @@ export default function SetupView({
   return (
     <form onSubmit={handleSave} className="space-y-5">
       {/* Card 1: Cameras & Snow Reference */}
-      <div className="hp-card rounded-2xl p-6 space-y-5">
+      <div className="hp-card rounded-2xl p-4 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-semibold text-xl text-[var(--text-primary)]">Cameras</h2>
@@ -244,7 +244,7 @@ export default function SetupView({
               value={customCamName}
               onChange={(e) => setCustomCamName(e.target.value)}
               placeholder="Camera name (e.g., Guest Cabin)"
-              className="rounded-lg border border-[var(--border-strong)] hp-input px-3 py-1.5 text-xs w-52"
+              className="rounded-lg border border-[var(--border-strong)] hp-input px-3 py-1.5 text-xs w-full sm:w-52"
             />
           ) : (
             <select
@@ -256,7 +256,7 @@ export default function SetupView({
                   setSelectedQuickCam(e.target.value);
                 }
               }}
-              className="rounded-lg border border-[var(--border-strong)] hp-input px-3 py-1.5 text-xs"
+              className="rounded-lg border border-[var(--border-strong)] hp-input px-3 py-1.5 text-xs max-w-full"
             >
               {QUICK_CAMERA_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>{opt}</option>

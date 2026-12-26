@@ -12,6 +12,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { isCaltransImageHost, isCaltransUnavailableImage } from '../lib/caltransClient.js';
 
 function withCacheBust(url, tick) {
   if (!url) return '';
@@ -204,11 +205,24 @@ export default function WebcamPlayerModal({
     if (!camera?.imageUrl) return;
     const ticket = ++preloadTicketRef.current;
     const nextUrl = withCacheBust(camera.imageUrl, Date.now());
+    const isCaltrans = isCaltransImageHost(camera.imageUrl);
     setRefreshing(true);
     const img = new Image();
     img.referrerPolicy = 'no-referrer';
+    if (isCaltrans) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       if (ticket !== preloadTicketRef.current) return;
+      if (isCaltrans && isCaltransUnavailableImage(img)) {
+        setFallbackNotice('Latest snapshot was temporarily unavailable — keeping previous frame.');
+        setRefreshing(false);
+        setCountdown(10);
+        return;
+      }
+      setFallbackNotice((prev) =>
+        prev === 'Latest snapshot was temporarily unavailable — keeping previous frame.' ? '' : prev
+      );
       setLiveSrc(nextUrl);
       setRefreshing(false);
       setCountdown(10);
@@ -251,18 +265,18 @@ export default function WebcamPlayerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-2 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label={camera.name}
       onClick={() => onClose?.()}
     >
       <div
-        className="hp-card w-full max-w-4xl rounded-2xl overflow-hidden shadow-2xl border border-[var(--border-strong)] flex flex-col max-h-[92vh]"
+        className="hp-card w-full max-w-4xl rounded-2xl overflow-hidden shadow-2xl border border-[var(--border-strong)] flex flex-col max-h-[94vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[var(--border-subtle)]">
+        <div className="flex flex-wrap items-start justify-between gap-2.5 px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--border-subtle)]">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               {camIndex >= 0 && (
@@ -362,7 +376,7 @@ export default function WebcamPlayerModal({
         )}
 
         {/* Video / Image Stage */}
-        <div className="relative bg-slate-950 flex items-center justify-center min-h-[260px] max-h-[62vh] aspect-video w-full overflow-hidden">
+        <div className="relative bg-slate-950 flex items-center justify-center min-h-[200px] sm:min-h-[260px] max-h-[62vh] aspect-video w-full overflow-hidden">
           {mode === 'hls' && camera.streamUrl && (
             <>
               <video

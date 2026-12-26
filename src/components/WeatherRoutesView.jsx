@@ -33,6 +33,7 @@ import {
   Satellite,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Star,
   Trash2,
   Video,
@@ -41,7 +42,11 @@ import {
 } from 'lucide-react';
 import PlacesAutocompleteInput from './PlacesAutocompleteInput.jsx';
 import WebcamPlayerModal from './WebcamPlayerModal.jsx';
-import { fetchAndMergeCaltransWebcams } from '../lib/caltransClient.js';
+import {
+  fetchAndMergeCaltransWebcams,
+  isCaltransImageHost,
+  isCaltransUnavailableImage,
+} from '../lib/caltransClient.js';
 import { fetchCaltransRoadConditions } from '../lib/caltransRoadConditions.js';
 
 const NEXRAD_FRAMES = [
@@ -59,10 +64,10 @@ const NEXRAD_FRAMES = [
 ];
 
 const WEATHER_LAYERS = [
-  { id: 'nexrad', label: 'NOAA NEXRAD', icon: CloudRain },
-  { id: 'rainviewer', label: 'RainViewer Radar', icon: CloudRain },
-  { id: 'goes', label: 'GOES Satellite', icon: Satellite },
-  { id: 'none', label: 'None', icon: MapPin },
+  { id: 'nexrad', label: 'NOAA NEXRAD', shortLabel: 'NEXRAD', icon: CloudRain },
+  { id: 'rainviewer', label: 'RainViewer Radar', shortLabel: 'RainViewer', icon: CloudRain },
+  { id: 'goes', label: 'GOES Satellite', shortLabel: 'GOES', icon: Satellite },
+  { id: 'none', label: 'None', shortLabel: 'None', icon: MapPin },
 ];
 
 const DEFAULT_HOME_ZOOM = 14;
@@ -514,6 +519,7 @@ export default function WeatherRoutesView({
   const [roadConditions, setRoadConditions] = useState(null);
   const [showRoadConditions, setShowRoadConditions] = useState(true);
   const [showFireSmoke, setShowFireSmoke] = useState(true);
+  const [showMapOptions, setShowMapOptions] = useState(false);
   const roadReqIdRef = useRef(0);
 
   // Known locations & traffic matrix
@@ -1047,8 +1053,14 @@ export default function WeatherRoutesView({
     [hazards]
   );
 
+  const activeOverlayCount =
+    (showTraffic ? 1 : 0) +
+    (user && showWebcams ? 1 : 0) +
+    (roadConditions?.applicable && showRoadConditions ? 1 : 0) +
+    (showFireSmoke ? 1 : 0);
+
   const content = (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Visible Maps/Routes error banner */}
       {bannerError && (
         <div
@@ -1117,12 +1129,12 @@ export default function WeatherRoutesView({
 
       {/* Drive Readiness & Sierra Hazards Summary Card */}
       {(roadConditions?.applicable || hazards) && (
-        <div className="hp-card rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="hp-card rounded-2xl p-3.5 sm:p-5 space-y-2.5 sm:space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
             {roadConditions?.applicable ? (
-              <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
                 <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 ${
                     roadConditions.level === 'closed'
                       ? 'bg-rose-500/15 text-rose-500'
                       : roadConditions.level === 'caution'
@@ -1131,13 +1143,13 @@ export default function WeatherRoutesView({
                   }`}
                 >
                   {roadConditions.level === 'clear' ? (
-                    <ShieldCheck className="w-5 h-5" />
+                    <ShieldCheck className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
                   ) : (
-                    <ShieldAlert className="w-5 h-5" />
+                    <ShieldAlert className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <span
                       className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
                         roadConditions.level === 'closed'
@@ -1153,11 +1165,11 @@ export default function WeatherRoutesView({
                           ? 'Chains / Pass Advisory'
                           : 'Clear Drive'}
                     </span>
-                    <span className="text-sm font-semibold text-[var(--text-primary)]">
+                    <span className="text-xs sm:text-sm font-semibold text-[var(--text-primary)]">
                       {roadConditions.headline}
                     </span>
                   </div>
-                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  <p className="hidden sm:block text-xs text-[var(--text-muted)] mt-0.5">
                     {roadConditions.subtext}
                   </p>
                 </div>
@@ -1168,13 +1180,13 @@ export default function WeatherRoutesView({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
               {hazards?.airQuality && hazards.airQuality.usAqi !== null && (
                 <span
-                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold font-mono-num"
+                  className="inline-flex items-center gap-1.5 rounded-full border px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10.5px] sm:text-[11px] font-semibold font-mono-num"
                   style={aqiBadgeStyle(hazards.airQuality.level)}
                 >
-                  <Wind className="w-3.5 h-3.5" />
+                  <Wind className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   <span>
                     AQI {hazards.airQuality.usAqi} · {hazards.airQuality.category}
                   </span>
@@ -1182,13 +1194,13 @@ export default function WeatherRoutesView({
               )}
               {hazards && (
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold font-mono-num ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10.5px] sm:text-[11px] font-semibold font-mono-num ${
                     activeWildfires100.length > 0
                       ? 'bg-rose-500/15 text-rose-500 border-rose-500/35'
                       : 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
                   }`}
                 >
-                  <Flame className="w-3.5 h-3.5" />
+                  <Flame className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   <span>
                     {activeWildfires100.length > 0
                       ? `${activeWildfires100.length} active fire${activeWildfires100.length === 1 ? '' : 's'} (${activeWildfires100[0].distanceMiles} mi)`
@@ -1200,7 +1212,7 @@ export default function WeatherRoutesView({
           </div>
 
           {roadMarkers.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-subtle)] overflow-x-auto pb-0.5 -mx-0.5 px-0.5">
               {roadMarkers.slice(0, 8).map((item) => (
                 <button
                   key={item.id}
@@ -1221,7 +1233,7 @@ export default function WeatherRoutesView({
                       position: { lat: item.lat, lng: item.lng },
                     });
                   }}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition hover:opacity-85 ${
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition hover:opacity-85 shrink-0 whitespace-nowrap ${
                     item.isClosed
                       ? 'bg-rose-500/12 border-rose-500/35 text-rose-500'
                       : 'bg-amber-500/12 border-amber-500/35 text-amber-500'
@@ -1231,7 +1243,7 @@ export default function WeatherRoutesView({
                   <span className="font-semibold">{item.route}</span>
                   <span>{item.status}</span>
                   {item.locationName && (
-                    <span className="text-[var(--text-muted)] truncate max-w-[160px]">
+                    <span className="text-[var(--text-muted)] truncate max-w-[110px] sm:max-w-[160px]">
                       · {item.locationName}
                     </span>
                   )}
@@ -1243,17 +1255,54 @@ export default function WeatherRoutesView({
       )}
 
       {/* Weather Radar & Live Map Card */}
-      <div className="hp-card rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-semibold text-xl text-[var(--text-primary)]">
-              Weather Radar &amp; Live Map
+      <div className="hp-card rounded-2xl p-3.5 sm:p-6 space-y-3 sm:space-y-4">
+        <div className="flex items-center justify-between gap-2 sm:gap-3">
+          <div className="min-w-0">
+            <h2 className="font-semibold text-base sm:text-xl text-[var(--text-primary)] whitespace-nowrap">
+              <span className="sm:hidden">Radar &amp; Map</span>
+              <span className="hidden sm:inline">Weather Radar &amp; Live Map</span>
             </h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+            <p className="hidden sm:block text-xs text-[var(--text-muted)] mt-0.5">
               Open-source radar and satellite loops paired with live highway traffic.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+
+          {/* Mobile compact controls */}
+          <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveRoute(null);
+                setRecenterTick((t) => t + 1);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg hp-btn-ghost px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent-primary)] cursor-pointer"
+              aria-label="Center on Home"
+            >
+              <LocateFixed className="w-3.5 h-3.5" />
+              <span>Center</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMapOptions((prev) => !prev)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer transition ${
+                showMapOptions
+                  ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)]/50 text-[var(--accent-primary)]'
+                  : 'hp-btn-ghost border-[var(--border-strong)] text-[var(--text-secondary)]'
+              }`}
+              aria-expanded={showMapOptions}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Layers ({activeOverlayCount})</span>
+              {showMapOptions ? (
+                <ChevronUp className="w-3 h-3" />
+              ) : (
+                <ChevronDown className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+
+          {/* Desktop full controls */}
+          <div className="hidden sm:flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -1321,6 +1370,88 @@ export default function WeatherRoutesView({
             </label>
           </div>
         </div>
+
+        {/* Collapsible Mobile Map Options Drawer */}
+        {showMapOptions && (
+          <div className="sm:hidden rounded-xl hp-well p-3 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-strong)] hp-input px-2.5 py-2 text-[11px] font-medium text-[var(--accent-primary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showTraffic}
+                  onChange={(e) => setShowTraffic(e.target.checked)}
+                />
+                <Car className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Live Traffic</span>
+              </label>
+              {user && (
+                <label className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-strong)] hp-input px-2.5 py-2 text-[11px] font-medium text-[var(--accent-ice)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showWebcams}
+                    onChange={(e) => setShowWebcams(e.target.checked)}
+                  />
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Webcams</span>
+                </label>
+              )}
+              {roadConditions?.applicable && (
+                <label className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-strong)] hp-input px-2.5 py-2 text-[11px] font-medium text-amber-500 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showRoadConditions}
+                    onChange={(e) => setShowRoadConditions(e.target.checked)}
+                  />
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Chains / Closures</span>
+                </label>
+              )}
+              <label className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-strong)] hp-input px-2.5 py-2 text-[11px] font-medium text-rose-500 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showFireSmoke}
+                  onChange={(e) => setShowFireSmoke(e.target.checked)}
+                />
+                <Flame className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Fire &amp; Smoke</span>
+              </label>
+            </div>
+
+            {((!isFamilyViewer && user && onUpdateHomeLocation) || layerType !== 'none') && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                {!isFamilyViewer && user && onUpdateHomeLocation && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingHome((prev) => !prev);
+                      setHomePicked(null);
+                      setHomeQuery('');
+                      setShowMapOptions(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg hp-btn-ghost px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent-primary)] cursor-pointer"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                    <span>Set Home Address</span>
+                  </button>
+                )}
+                {layerType !== 'none' && (
+                  <div className="inline-flex items-center gap-2 text-[11px] text-[var(--text-muted)] ml-auto">
+                    <span>Opacity</span>
+                    <input
+                      type="range"
+                      min="0.2"
+                      max="0.9"
+                      step="0.05"
+                      value={opacity}
+                      onChange={(e) => setOpacity(Number(e.target.value))}
+                      className="w-24 accent-[var(--accent-primary)]"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Default Location Hint */}
         {isDefaultCoords && !isFamilyViewer && user && !editingHome && onUpdateHomeLocation && (
@@ -1391,8 +1522,8 @@ export default function WeatherRoutesView({
         )}
 
         {/* Layer Switcher */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex flex-wrap rounded-xl hp-well p-0.5 gap-0.5">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center rounded-xl hp-well p-0.5 gap-0.5 overflow-x-auto hp-scroll-hidden max-w-full">
             {WEATHER_LAYERS.map((layer) => {
               const Icon = layer.icon;
               const active = layerType === layer.id;
@@ -1401,19 +1532,20 @@ export default function WeatherRoutesView({
                   key={layer.id}
                   type="button"
                   onClick={() => setLayerType(layer.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                     active ? 'bg-[var(--accent-primary)] text-white dark:text-[#082032] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{layer.label}</span>
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">{layer.shortLabel}</span>
+                  <span className="hidden sm:inline">{layer.label}</span>
                 </button>
               );
             })}
           </div>
 
           {layerType !== 'none' && (
-            <div className="inline-flex items-center gap-2 text-[11px] text-[var(--text-muted)] ml-auto">
+            <div className="hidden sm:inline-flex items-center gap-2 text-[11px] text-[var(--text-muted)] ml-auto shrink-0">
               <span>Opacity</span>
               <input
                 type="range"
@@ -1432,12 +1564,12 @@ export default function WeatherRoutesView({
         {!apiKey ? (
           <div
             role="alert"
-            className="h-[360px] rounded-xl border border-[var(--error-border)] bg-[var(--error-bg)] flex items-center justify-center p-6 text-center text-sm text-[var(--error-text)]"
+            className="h-[280px] sm:h-[360px] rounded-xl border border-[var(--error-border)] bg-[var(--error-bg)] flex items-center justify-center p-6 text-center text-sm text-[var(--error-text)]"
           >
             Missing VITE_GOOGLE_MAPS_API_KEY. Configure a restricted Maps Client Key to display the interactive map.
           </div>
         ) : (
-          <div className="h-[460px] w-full rounded-xl overflow-hidden border border-[var(--border-subtle)]">
+          <div className="h-[310px] sm:h-[460px] w-full rounded-xl overflow-hidden border border-[var(--border-subtle)]">
             <GoogleMap
               id="weather-radar-map"
               key={`gmap-${theme}`}
@@ -1613,7 +1745,17 @@ export default function WeatherRoutesView({
                             src={`${infoOpen.webcam.imageUrl}${infoOpen.webcam.imageUrl.includes('?') ? '&' : '?'}hp_t=${webcamRefreshTick}`}
                             alt={infoOpen.webcam.name}
                             referrerPolicy="no-referrer"
+                            crossOrigin={isCaltransImageHost(infoOpen.webcam.imageUrl) ? 'anonymous' : undefined}
                             className="w-full h-28 object-cover rounded-md bg-slate-200"
+                            onLoad={(e) => {
+                              if (
+                                isCaltransImageHost(infoOpen.webcam.imageUrl) &&
+                                isCaltransUnavailableImage(e.currentTarget)
+                              ) {
+                                setBrokenCamIds((prev) => new Set(prev).add(infoOpen.webcam.id));
+                                setInfoOpen(null);
+                              }
+                            }}
                             onError={() =>
                               setBrokenCamIds((prev) => new Set(prev).add(infoOpen.webcam.id))
                             }
@@ -1665,7 +1807,7 @@ export default function WeatherRoutesView({
 
       {/* Traffic & Road Webcams Along the Way */}
       {user && (
-        <div className="hp-card rounded-2xl p-6 space-y-4">
+        <div className="hp-card rounded-2xl p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-semibold text-xl text-[var(--text-primary)] inline-flex items-center gap-2">
@@ -1745,7 +1887,7 @@ export default function WeatherRoutesView({
               {apiKey && (
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-2.5 h-2.5 rounded-full bg-teal-600 inline-block" />
                         <span>Start</span>
@@ -1763,10 +1905,10 @@ export default function WeatherRoutesView({
                         <span>Timelapse / Live Feed</span>
                       </span>
                     </div>
-                    <span>Click any numbered camera pin to play its live feed</span>
+                    <span className="hidden sm:inline">Click any numbered camera pin to play its live feed</span>
                   </div>
 
-                  <div className="h-[340px] w-full rounded-xl overflow-hidden border border-[var(--border-subtle)]">
+                  <div className="h-[250px] sm:h-[340px] w-full rounded-xl overflow-hidden border border-[var(--border-subtle)]">
                     <GoogleMap
                       id="route-webcam-map"
                       key={`rwmap-${theme}`}
@@ -1871,8 +2013,17 @@ export default function WeatherRoutesView({
                           src={imgSrc}
                           alt={cam.name}
                           referrerPolicy="no-referrer"
+                          crossOrigin={isCaltransImageHost(cam.imageUrl) ? 'anonymous' : undefined}
                           loading="lazy"
                           className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                          onLoad={(e) => {
+                            if (
+                              isCaltransImageHost(cam.imageUrl) &&
+                              isCaltransUnavailableImage(e.currentTarget)
+                            ) {
+                              setBrokenCamIds((prev) => new Set(prev).add(cam.id));
+                            }
+                          }}
                           onError={() =>
                             setBrokenCamIds((prev) => new Set(prev).add(cam.id))
                           }
@@ -1944,7 +2095,7 @@ export default function WeatherRoutesView({
       )}
 
       {/* Known Locations & Live Traffic Board */}
-      <div className="hp-card rounded-2xl p-6 space-y-4">
+      <div className="hp-card rounded-2xl p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-semibold text-xl text-[var(--text-primary)]">
@@ -1995,7 +2146,7 @@ export default function WeatherRoutesView({
                   defaultStartLocation.name
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-lg hp-btn-primary disabled:opacity-50 px-3.5 py-2 text-xs font-semibold cursor-pointer shrink-0"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg hp-btn-primary disabled:opacity-50 px-3.5 py-2 text-xs font-semibold cursor-pointer shrink-0"
             >
               {planningRoute ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2181,7 +2332,7 @@ export default function WeatherRoutesView({
       </div>
 
       {/* Quick Route Planner */}
-      <div className="hp-card rounded-2xl p-6 space-y-4">
+      <div className="hp-card rounded-2xl p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-semibold text-lg text-[var(--text-primary)]">

@@ -291,7 +291,7 @@ export default function SnowCharts({
   );
 
   return (
-    <div className="hp-card rounded-2xl p-6">
+    <div className="hp-card rounded-2xl p-4 sm:p-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -345,7 +345,7 @@ export default function SnowCharts({
 
       {/* Summary Pills + Metric Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="inline-flex flex-wrap rounded-xl hp-well p-0.5 gap-0.5">
+        <div className="inline-flex flex-nowrap overflow-x-auto hp-scroll-hidden max-w-full rounded-xl hp-well p-0.5 gap-0.5">
           {METRICS.map((m) => {
             const Icon = m.icon;
             const active = metric === m.id;
@@ -354,7 +354,7 @@ export default function SnowCharts({
                 key={m.id}
                 type="button"
                 onClick={() => setMetric(m.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                   active
                     ? 'bg-[var(--accent-primary)] text-white dark:text-[#082032] font-semibold'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -395,10 +395,10 @@ export default function SnowCharts({
           Hourly snow readings will appear here after the first check.
         </div>
       ) : (
-        <div className="rounded-xl hp-well p-2 sm:p-3">
+        <div className="rounded-xl hp-well p-2 sm:p-3 overflow-x-auto">
           <svg
             viewBox={`0 0 ${W} ${H}`}
-            className="w-full h-auto block select-none"
+            className="w-full min-w-[460px] sm:min-w-0 h-auto block select-none"
             role="img"
             aria-label="Hourly snowfall and snowpack depth chart"
             onMouseLeave={() => setSelectedIdx(null)}

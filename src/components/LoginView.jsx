@@ -51,7 +51,7 @@ export default function LoginView({
   return (
     <div className="py-6 sm:py-10 space-y-6">
       {/* Primary Sign-In Card */}
-      <div className="hp-card rounded-3xl p-7 sm:p-10 text-center max-w-2xl mx-auto space-y-6">
+      <div className="hp-card rounded-3xl p-5 sm:p-10 text-center max-w-2xl mx-auto space-y-5 sm:space-y-6">
         <div className="flex flex-col items-center gap-3.5">
           <img
             src="/favicon.svg"
@@ -59,7 +59,7 @@ export default function LoginView({
             className="w-16 h-16 rounded-2xl shadow-lg"
           />
           <div className="space-y-1.5">
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text-primary)]">
+            <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-[var(--text-primary)]">
               Sign in to HomePulse
             </h1>
             <p className="text-sm sm:text-base text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">

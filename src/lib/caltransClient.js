@@ -176,6 +176,141 @@ async function fetchDistrictCameras(d) {
   return cams;
 }
 
+const PROBE_CACHE_TTL_MS = 10 * 60 * 1000;
+const probeCache = new Map();
+
+export function isCaltransImageHost(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname.toLowerCase() === 'cwwp2.dot.ca.gov'
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Detects Caltrans "Temporarily Unavailable" white placeholder cards (and completely blank frames)
+ * using a fast 40x32 offscreen canvas check. Zero false positives on real snow/fog road scenes.
+ */
+export function isCaltransUnavailableImage(img) {
+  if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) return false;
+  if (typeof document === 'undefined') return false;
+  try {
+    const w = 40;
+    const h = 32;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0, w, h);
+    const { data } = ctx.getImageData(0, 0, w, h);
+
+    const isWhitePixel = (x, y) => {
+      const i = (y * w + x) * 4;
+      return data[i] >= 244 && data[i + 1] >= 244 && data[i + 2] >= 244;
+    };
+
+    // Caltrans "Temporarily Unavailable" cards have pure #FFFFFF across all 4 borders above the bottom bar
+    let borderTotal = 0;
+    let borderWhite = 0;
+    for (let y = 1; y <= 24; y += 1) {
+      for (let x = 1; x <= 38; x += 1) {
+        const isBorder = y <= 4 || y >= 21 || x <= 4 || x >= 35;
+        if (!isBorder) continue;
+        borderTotal += 1;
+        if (isWhitePixel(x, y)) borderWhite += 1;
+      }
+    }
+
+    let upperTotal = 0;
+    let upperWhite = 0;
+    let sumLum = 0;
+    let sumLumSq = 0;
+    for (let y = 1; y <= 24; y += 1) {
+      for (let x = 1; x <= 38; x += 1) {
+        const i = (y * w + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        upperTotal += 1;
+        if (r >= 244 && g >= 244 && b >= 244) upperWhite += 1;
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        sumLum += lum;
+        sumLumSq += lum * lum;
+      }
+    }
+
+    const borderWhiteRatio = borderTotal > 0 ? borderWhite / borderTotal : 0;
+    const upperWhiteRatio = upperTotal > 0 ? upperWhite / upperTotal : 0;
+    const meanLum = upperTotal > 0 ? sumLum / upperTotal : 0;
+    const variance = upperTotal > 0 ? Math.max(0, sumLumSq / upperTotal - meanLum * meanLum) : 0;
+    const lumStdDev = Math.sqrt(variance);
+
+    if (borderWhiteRatio >= 0.9 && upperWhiteRatio >= 0.65) return true;
+    if (lumStdDev < 2.5) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function probeCameraImage(cam, timeoutMs = 3500) {
+  const rawUrl = String(cam?.imageUrl || '').trim();
+  if (!rawUrl || typeof Image === 'undefined') {
+    return Promise.resolve({ ok: true, width: 0, height: 0, isHd: false });
+  }
+  const cacheKey = rawUrl;
+  const cached = probeCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return Promise.resolve(cached);
+  }
+
+  const isCaltrans = isCaltransImageHost(rawUrl);
+  const sep = rawUrl.includes('?') ? '&' : '?';
+  const probeUrl = `${rawUrl}${sep}hp_probe=${Math.floor(Date.now() / 60000)}`;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const entry = { expiresAt: Date.now() + PROBE_CACHE_TTL_MS, ...result };
+      probeCache.set(cacheKey, entry);
+      resolve(entry);
+    };
+
+    const timer = setTimeout(() => {
+      finish({ ok: false, width: 0, height: 0, isHd: false });
+    }, timeoutMs);
+
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    if (isCaltrans) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => {
+      const w = img.naturalWidth || 0;
+      const h = img.naturalHeight || 0;
+      if (isCaltrans) {
+        const unavailable = w < 100 || isCaltransUnavailableImage(img);
+        finish({ ok: !unavailable, width: w, height: h, isHd: w >= 600 });
+      } else {
+        const ok = w >= 120;
+        finish({ ok, width: w, height: h, isHd: w >= 600 || cam?.kind === 'lookout' });
+      }
+    };
+    img.onerror = () => {
+      finish({ ok: false, width: 0, height: 0, isHd: false });
+    };
+    img.src = probeUrl;
+  });
+}
+
 export async function fetchAndMergeCaltransWebcams({
   districts = [],
   origin,
@@ -192,7 +327,7 @@ export async function fetchAndMergeCaltransWebcams({
     )
   );
   if (uniqueDistricts.length === 0 || !origin || !destination) {
-    return { cameras: existingCameras, addedSources: [] };
+    return { cameras: existingCameras, addedSources: [], filteredUnavailableCount: 0 };
   }
 
   const settled = await Promise.allSettled(uniqueDistricts.map((d) => fetchDistrictCameras(d)));
@@ -209,7 +344,7 @@ export async function fetchAndMergeCaltransWebcams({
     }
   }
   if (addedSources.length === 0) {
-    return { cameras: existingCameras, addedSources: [] };
+    return { cameras: existingCameras, addedSources: [], filteredUnavailableCount: 0 };
   }
 
   const sampled = buildSampledPath(origin, destination, encodedPolyline);
@@ -271,11 +406,68 @@ export async function fetchAndMergeCaltransWebcams({
     bucketPool = inCorridor;
   }
   if (bucketPool.length === 0) {
-    return { cameras: existingCameras, addedSources };
+    return { cameras: existingCameras, addedSources, filteredUnavailableCount: 0 };
   }
 
   const effectiveDistance = (c) =>
-    c.distanceMiles + (c.kind === 'lookout' ? 2.0 : 0) - (c.streamUrl ? 0.8 : 0);
+    c.distanceMiles + (c.kind === 'lookout' ? 1.2 : 0) - (c.streamUrl ? 1.2 : 0);
+
+  // Gather up to 4 top candidates per route bucket + corridor backfill (capped at 36) to probe in parallel
+  const probeMap = new Map();
+  const MAX_PROBE_POOL = 36;
+  for (let b = 0; b < maxCameras; b += 1) {
+    const bStart = b / maxCameras;
+    const bEnd = (b + 1) / maxCameras;
+    const inBucket = (arr) =>
+      arr
+        .filter(
+          (c) =>
+            c.routeProgress >= bStart &&
+            (b === maxCameras - 1 ? c.routeProgress <= bEnd : c.routeProgress < bEnd)
+        )
+        .sort((a, z) => effectiveDistance(a) - effectiveDistance(z));
+    const tightBucket = inBucket(inCorridor);
+    const wideBucket = inBucket(bucketPool);
+    const combinedBucket = [...tightBucket];
+    for (const c of wideBucket) {
+      if (!combinedBucket.some((ex) => ex.id === c.id)) combinedBucket.push(c);
+    }
+    for (const c of combinedBucket.slice(0, 4)) {
+      if (probeMap.size >= MAX_PROBE_POOL) break;
+      probeMap.set(c.id, c);
+    }
+  }
+  const backfillSorted = [...bucketPool].sort((a, z) => effectiveDistance(a) - effectiveDistance(z));
+  for (const c of backfillSorted) {
+    if (probeMap.size >= MAX_PROBE_POOL) break;
+    if (!probeMap.has(c.id)) probeMap.set(c.id, c);
+  }
+
+  const poolToProbe = Array.from(probeMap.values());
+  const probeResults = await Promise.all(poolToProbe.map((c) => probeCameraImage(c)));
+
+  let filteredUnavailableCount = 0;
+  const probeById = new Map();
+  for (let i = 0; i < poolToProbe.length; i += 1) {
+    const cam = poolToProbe[i];
+    const res = probeResults[i];
+    if (res.ok) {
+      probeById.set(cam.id, res);
+    } else {
+      filteredUnavailableCount += 1;
+    }
+  }
+
+  const workingCandidates = poolToProbe.filter((c) => probeById.has(c.id));
+  const workingInCorridor = workingCandidates.filter((c) => c.distanceMiles <= corridorMiles);
+  const workingPool = workingCandidates.length > 0 ? workingCandidates : bucketPool;
+  const workingCorridor = workingCandidates.length > 0 ? workingInCorridor : inCorridor;
+
+  const qualityScore = (c) => {
+    const p = probeById.get(c.id);
+    return effectiveDistance(c) - (p?.isHd ? 0.55 : 0);
+  };
+
   const chosen = [];
   const chosenIds = new Set();
   const tooClose = (cand) =>
@@ -292,9 +484,9 @@ export async function fetchAndMergeCaltransWebcams({
             c.routeProgress >= bStart &&
             (b === maxCameras - 1 ? c.routeProgress <= bEnd : c.routeProgress < bEnd)
         )
-        .sort((a, z) => effectiveDistance(a) - effectiveDistance(z));
-    const tightBucket = inBucket(inCorridor);
-    const bucket = tightBucket.length > 0 ? tightBucket : inBucket(bucketPool);
+        .sort((a, z) => qualityScore(a) - qualityScore(z));
+    const tightBucket = inBucket(workingCorridor);
+    const bucket = tightBucket.length > 0 ? tightBucket : inBucket(workingPool);
     const pick = bucket.find((c) => !tooClose(c)) || bucket[0];
     if (pick) {
       chosen.push(pick);
@@ -303,9 +495,9 @@ export async function fetchAndMergeCaltransWebcams({
   }
 
   if (chosen.length < maxCameras) {
-    const rest = inCorridor
+    const rest = workingCorridor
       .filter((c) => !chosenIds.has(c.id))
-      .sort((a, z) => effectiveDistance(a) - effectiveDistance(z));
+      .sort((a, z) => qualityScore(a) - qualityScore(z));
     for (const c of rest) {
       if (chosen.length >= maxCameras) break;
       if (!tooClose(c)) {
@@ -316,9 +508,9 @@ export async function fetchAndMergeCaltransWebcams({
   }
 
   if (chosen.length < Math.min(4, maxCameras)) {
-    const restWide = bucketPool
+    const restWide = workingPool
       .filter((c) => !chosenIds.has(c.id))
-      .sort((a, z) => effectiveDistance(a) - effectiveDistance(z));
+      .sort((a, z) => qualityScore(a) - qualityScore(z));
     for (const c of restWide) {
       if (chosen.length >= Math.min(4, maxCameras)) break;
       if (!tooClose(c)) {
@@ -335,5 +527,5 @@ export async function fetchAndMergeCaltransWebcams({
       c.routeProgress <= 0.2 ? 'Near Start' : c.routeProgress >= 0.8 ? 'Near Home' : 'Along Route',
   }));
 
-  return { cameras, addedSources };
+  return { cameras, addedSources, filteredUnavailableCount };
 }

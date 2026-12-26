@@ -15,6 +15,7 @@ import {
   X,
   Aperture,
   Video,
+  Clock,
 } from 'lucide-react';
 import { resizeImageDataUrl } from '../lib/nestWebRtc.js';
 import SnowCharts from './SnowCharts.jsx';
@@ -162,19 +163,19 @@ export default function BriefView({
       )}
 
       {/* Hero Overview Card */}
-      <div className="hp-hero rounded-2xl p-6 md:p-7">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="hp-hero rounded-2xl p-4 sm:p-6 md:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-sky-300/90 font-mono-num">
               {lakehouseName} · {brief?.dateKey}
             </div>
-            <h1 className="text-2xl md:text-3xl font-semibold mt-1.5 leading-snug text-white">
+            <h1 className="text-xl sm:text-2xl md:text-3xl font-semibold mt-1.5 leading-snug text-white">
               {brief?.headline || 'Quiet day at the lakehouse'}
             </h1>
           </div>
 
           {!isFamilyViewer && (
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 onClick={onRefreshBrief}
                 disabled={Boolean(busyAction)}
@@ -209,9 +210,9 @@ export default function BriefView({
       </div>
 
       {/* At-a-Glance: Snowfall Gauges + Activity Ring Dials */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
         {/* Snowfall Recap Card */}
-        <div className="hp-card rounded-2xl p-6 flex flex-col justify-between">
+        <div className="hp-card rounded-2xl p-4 sm:p-6 flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs uppercase tracking-[0.08em] text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5 font-semibold">
@@ -411,7 +412,7 @@ export default function BriefView({
         </div>
 
         {/* Unique Activity Counts Card */}
-        <div className="hp-card rounded-2xl p-6 flex flex-col justify-between">
+        <div className="hp-card rounded-2xl p-4 sm:p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs uppercase tracking-[0.08em] text-[var(--text-muted)] font-semibold">
               <span>Unique Activity Counts</span>
@@ -420,7 +421,7 @@ export default function BriefView({
               </span>
             </div>
 
-            <div className="mt-6 grid grid-cols-3 gap-3">
+            <div className="mt-4 sm:mt-6 grid grid-cols-3 gap-2 sm:gap-3">
               <div className="hp-well rounded-2xl py-4 px-2 flex items-center justify-center">
                 <MiniRingStat
                   value={peopleCount}
@@ -496,14 +497,22 @@ export default function BriefView({
 
       {/* Live Cameras & Snapshots Strip */}
       {cameras.length > 0 && (
-        <div className="hp-card rounded-2xl p-6">
+        <div className="hp-card rounded-2xl p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                Live Cameras &amp; Snapshots
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                  Live Cameras &amp; Snapshots
+                </h2>
+                {!isSample && linkedCameras.length > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full hp-pill px-2.5 py-0.5 text-[11px] font-medium">
+                    <Clock className="w-3 h-3" />
+                    Auto · Hourly
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Watch a live camera feed or check recent snapshots for snow and conditions.
+                Updates automatically every hour · Watch a live feed or tap any snapshot to expand.
               </p>
             </div>
             {!isFamilyViewer && linkedCameras.length > 1 && (
@@ -528,6 +537,16 @@ export default function BriefView({
               const snap = latestSnapByCam.get(cam.id);
               const canStream = Boolean(cam.sdmDeviceId && !String(cam.id).startsWith('sample-'));
               const isSnapping = busyAction === `snap-${cam.id}` || busyAction === 'snap-all';
+              const snapTimestampLabel = (() => {
+                if (!snap?.capturedAt) return cam.location || 'Lakehouse';
+                const d = new Date(snap.capturedAt);
+                if (Number.isNaN(d.getTime())) return cam.location || 'Lakehouse';
+                const isToday = d.toDateString() === new Date().toDateString();
+                if (isToday) {
+                  return `Updated ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+                }
+                return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+              })();
               return (
                 <div
                   key={cam.id}
@@ -569,12 +588,7 @@ export default function BriefView({
                         {cam.name}
                       </div>
                       <div className="text-[10px] text-[var(--text-muted)] font-mono-num truncate">
-                        {snap?.capturedAt
-                          ? new Date(snap.capturedAt).toLocaleTimeString('en-US', {
-                              hour: 'numeric',
-                              minute: '2-digit',
-                            })
-                          : cam.location || 'Lakehouse'}
+                        {snapTimestampLabel}
                       </div>
                     </div>
                     {canStream && (
@@ -617,7 +631,7 @@ export default function BriefView({
       )}
 
       {/* Unified Timeline */}
-      <div className="hp-card rounded-2xl p-6">
+      <div className="hp-card rounded-2xl p-4 sm:p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">What Happened</h2>
           <span className="font-mono-num text-xs text-[var(--text-muted)]">

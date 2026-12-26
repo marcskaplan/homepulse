@@ -715,6 +715,36 @@ app.post('/api/snow/analyze', requireAuth, analyzeRateLimit, largeJson, async (r
   }
 });
 
+async function pruneCameraSnapshotsForOwner(ownerId, keepPerCamera = 4) {
+  try {
+    const snap = await db.collection('cameraSnapshots').where('ownerId', '==', ownerId).limit(150).get();
+    if (snap.empty) return;
+    const byCam = new Map();
+    for (const d of snap.docs) {
+      const data = d.data() || {};
+      const key = String(data.cameraId || 'unknown');
+      if (!byCam.has(key)) byCam.set(key, []);
+      byCam.get(key).push({ ref: d.ref, capturedAt: String(data.capturedAt || '') });
+    }
+    const toDelete = [];
+    for (const rows of byCam.values()) {
+      rows.sort((a, b) => b.capturedAt.localeCompare(a.capturedAt));
+      for (let i = keepPerCamera; i < rows.length; i += 1) {
+        toDelete.push(rows[i].ref);
+      }
+    }
+    for (let i = 0; i < toDelete.length; i += 400) {
+      const batch = db.batch();
+      for (const ref of toDelete.slice(i, i + 400)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn(`Snapshot prune skipped for owner=${ownerId}:`, err?.message || 'error');
+  }
+}
+
 app.post('/api/cameras/snapshot', requireAuth, analyzeRateLimit, largeJson, async (req, res) => {
   try {
     const ownerId = req.user.uid;
@@ -737,6 +767,7 @@ app.post('/api/cameras/snapshot', requireAuth, analyzeRateLimit, largeJson, asyn
       createdAt: nowIso,
     };
     const ref = await db.collection('cameraSnapshots').add(record);
+    pruneCameraSnapshotsForOwner(ownerId, 4).catch(() => null);
     return res.json({ id: ref.id, ...record });
   } catch (err) {
     console.error('cameras/snapshot error:', err);
@@ -2115,35 +2146,74 @@ async function runAutomatedSnowCheckForOwner(ownerId) {
   let captureProtocol = '';
   let capturedThumb = '';
   let captureSource = 'hourly_weather_fallback';
+  const snappedCameraIds = [];
+
+  const linkedCameras = cameras.filter((c) => Boolean(c.sdmDeviceId));
+  const orderedLinked = [];
+  if (snowCam?.sdmDeviceId) orderedLinked.push(snowCam);
+  for (const cam of linkedCameras) {
+    if (cam.id !== snowCam?.id) orderedLinked.push(cam);
+  }
+  const camerasToSnap = orderedLinked.slice(0, 8);
 
   const cred = await resolveNestCredentialForOwner(ownerId);
-  if (cred && snowCam?.sdmDeviceId) {
+  if (cred && camerasToSnap.length > 0) {
+    let accessToken = '';
     try {
-      const accessToken = await getNestAccessToken(cred.refreshToken);
-      const captured = await captureNestFrameServerSide({
-        deviceName: snowCam.sdmDeviceId,
-        accessToken,
-        timeoutMs: 25000,
-      });
-      const safeThumb = sanitizeThumbnailDataUrl(captured?.dataUrl);
-      if (safeThumb) {
-        capturedThumb = safeThumb;
-        captureProtocol = captured.protocol || '';
-        nestStatus = 'nest_captured';
-        captureSource = 'hourly_camera_ai';
-        await db.collection('cameraSnapshots').add({
-          ownerId,
-          cameraId: snowCam.id,
-          cameraName: (snowCam.name || 'Snow Camera').slice(0, 80),
-          dateKey,
-          capturedAt: nowIso,
-          thumbnailDataUrl: safeThumb,
-          createdAt: nowIso,
-        });
-      }
+      accessToken = await getNestAccessToken(cred.refreshToken);
     } catch (err) {
       nestStatus = 'nest_capture_failed';
-      console.error(`Auto snow capture failed for owner=${ownerId}:`, err?.message || 'error');
+      console.error(`Auto snow token refresh failed for owner=${ownerId}:`, err?.message || 'error');
+    }
+
+    if (accessToken) {
+      const captureBudgetStart = Date.now();
+      const MAX_CAPTURE_BUDGET_MS = 115000;
+
+      for (const cam of camerasToSnap) {
+        const isSnowCam = cam.id === snowCam?.id;
+        if (!isSnowCam && Date.now() - captureBudgetStart > MAX_CAPTURE_BUDGET_MS) {
+          console.log(`Auto hourly snap budget reached for owner=${ownerId}; snapped ${snappedCameraIds.length}/${camerasToSnap.length}`);
+          break;
+        }
+        try {
+          const captured = await captureNestFrameServerSide({
+            deviceName: cam.sdmDeviceId,
+            accessToken,
+            timeoutMs: isSnowCam ? 24000 : 18000,
+          });
+          const safeThumb = sanitizeThumbnailDataUrl(captured?.dataUrl);
+          if (safeThumb) {
+            const snapIso = new Date().toISOString();
+            await db.collection('cameraSnapshots').add({
+              ownerId,
+              cameraId: cam.id,
+              cameraName: (cam.name || 'Lakehouse Camera').slice(0, 80),
+              dateKey,
+              capturedAt: snapIso,
+              thumbnailDataUrl: safeThumb,
+              source: 'hourly_auto',
+              createdAt: snapIso,
+            });
+            snappedCameraIds.push(cam.id);
+            if (isSnowCam) {
+              capturedThumb = safeThumb;
+              captureProtocol = captured.protocol || '';
+              nestStatus = 'nest_captured';
+              captureSource = 'hourly_camera_ai';
+            }
+          }
+        } catch (err) {
+          if (isSnowCam) {
+            nestStatus = 'nest_capture_failed';
+          }
+          console.error(`Auto hourly capture failed for owner=${ownerId} cam=${cam.id}:`, err?.message || 'error');
+        }
+      }
+
+      if (snappedCameraIds.length > 0) {
+        await pruneCameraSnapshotsForOwner(ownerId, 4);
+      }
     }
   } else if (cred) {
     nestStatus = 'nest_connected_no_snow_camera';
@@ -2200,7 +2270,14 @@ async function runAutomatedSnowCheckForOwner(ownerId) {
     await briefRef.update(patch).catch(() => null);
   }
 
-  return { id: ref.id, nestStatus, captureProtocol, mode: analysis.mode, ...record };
+  return {
+    id: ref.id,
+    nestStatus,
+    captureProtocol,
+    mode: analysis.mode,
+    snappedCamerasCount: snappedCameraIds.length,
+    ...record,
+  };
 }
 
 // On-demand trigger so the signed-in user can run the exact automated hourly snow check
