@@ -29,9 +29,15 @@ import {
   History,
   Sun,
   Moon,
+  Download,
+  WifiOff,
+  Share,
+  PlusSquare,
+  RefreshCw,
 } from 'lucide-react';
 import {
   auth,
+  completePendingRedirectSignIn,
   db,
   getAuthHeader,
   getStandaloneLocalhostUrl,
@@ -40,6 +46,12 @@ import {
   signInWithGoogle,
   signOutUser,
 } from './firebase.js';
+import {
+  applyServiceWorkerUpdate,
+  isIosSafari,
+  isStandalonePwa,
+  registerServiceWorker,
+} from './lib/pwa.js';
 import {
   DEFAULT_SETTINGS,
   SAMPLE_BRIEF,
@@ -76,7 +88,17 @@ const EXAMPLE_SUB_TABS = [
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('brief');
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (['brief', 'forecast', 'history', 'map', 'setup'].includes(tabParam)) {
+        return tabParam;
+      }
+    } catch {
+      // ignore invalid URL search
+    }
+    return 'brief';
+  });
   const [guestTab, setGuestTab] = useState('signin');
   const [exampleSubTab, setExampleSubTab] = useState('brief');
   const [theme, setTheme] = useState(() => {
@@ -89,6 +111,10 @@ export default function App() {
     setTheme((prev) => {
       const next = prev === 'dark' ? 'light' : 'dark';
       document.documentElement.classList.toggle('dark', next === 'dark');
+      const themeMeta = document.getElementById('hp-theme-color');
+      if (themeMeta) {
+        themeMeta.setAttribute('content', next === 'dark' ? '#090d14' : '#f2f4f8');
+      }
       try {
         localStorage.setItem('homepulse-theme', next);
       } catch {
@@ -101,6 +127,15 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
   const [showOpenInBrowser, setShowOpenInBrowser] = useState(false);
+
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
+  const [isStandalone, setIsStandalone] = useState(() => isStandalonePwa());
+  const [showIosInstallModal, setShowIosInstallModal] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+  const [swUpdateReg, setSwUpdateReg] = useState(null);
+  const canShowIosInstall = useMemo(() => !isStandalone && isIosSafari(), [isStandalone]);
 
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [cameras, setCameras] = useState([]);
@@ -157,6 +192,55 @@ export default function App() {
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
+
+  useEffect(() => {
+    completePendingRedirectSignIn();
+    const unregisterSw = registerServiceWorker({ onUpdateReady: setSwUpdateReg });
+
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    const onAppInstalled = () => {
+      setInstallPromptEvent(null);
+      setIsStandalone(true);
+      setShowIosInstallModal(false);
+      notify('success', 'HomePulse installed!');
+    };
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    return () => {
+      unregisterSw();
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (installPromptEvent) {
+      try {
+        installPromptEvent.prompt();
+        const choice = await installPromptEvent.userChoice;
+        if (choice?.outcome === 'accepted') {
+          setInstallPromptEvent(null);
+        }
+      } catch {
+        setInstallPromptEvent(null);
+      }
+      return;
+    }
+    if (canShowIosInstall) {
+      setShowIosInstallModal(true);
+    }
+  };
 
   useEffect(() => {
     fetch('/api/health')
@@ -1043,7 +1127,7 @@ export default function App() {
     <div className="min-h-screen text-[var(--text-primary)] flex flex-col">
       {/* Frosted Instrument Header */}
       <header
-        className="backdrop-blur-xl border-b border-[var(--border-subtle)] sticky top-0 z-20"
+        className="backdrop-blur-xl border-b border-[var(--border-subtle)] sticky top-0 z-20 hp-safe-top"
         style={{ background: 'var(--bg-header)' }}
       >
         <div className="max-w-5xl mx-auto px-3 sm:px-6 h-15 flex items-center justify-between gap-2 sm:gap-3">
@@ -1120,6 +1204,19 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {!isStandalone && (installPromptEvent || canShowIosInstall) && (
+              <button
+                type="button"
+                onClick={handleInstallClick}
+                aria-label="Install HomePulse"
+                title="Install HomePulse as an app"
+                className="inline-flex items-center gap-1.5 rounded-lg hp-btn-ghost px-2 sm:px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <span className="hidden sm:inline">Install</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={toggleTheme}
@@ -1170,7 +1267,42 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="max-w-5xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex-1">
+      <main className="max-w-5xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex-1 hp-safe-bottom">
+        {!isOnline && (
+          <div
+            className="mb-4 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm flex items-center gap-2.5"
+            style={{
+              background: 'var(--alert-bg)',
+              borderColor: 'var(--alert-border)',
+              color: 'var(--alert-text)',
+            }}
+          >
+            <WifiOff className="w-4 h-4 shrink-0" style={{ color: 'var(--alert-title)' }} />
+            <span>You&apos;re offline — showing cached briefs &amp; weather. Live camera feeds will reconnect when back online.</span>
+          </div>
+        )}
+
+        {swUpdateReg && (
+          <div
+            className="mb-4 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2"
+            style={{
+              background: 'var(--accent-primary-soft)',
+              borderColor: 'var(--accent-primary)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <span className="font-medium">A new version of HomePulse is ready.</span>
+            <button
+              type="button"
+              onClick={() => applyServiceWorkerUpdate(swUpdateReg)}
+              className="inline-flex items-center gap-1.5 rounded-lg hp-btn-primary px-3 py-1 text-xs font-semibold cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Reload</span>
+            </button>
+          </div>
+        )}
+
         {(authError || showOpenInBrowser) && (
           <div
             className="mb-4 rounded-xl border px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-2"
@@ -1408,6 +1540,60 @@ export default function App() {
           onSaveSnapshot={handleSaveLiveFrame}
           onClose={() => setLiveCamera(null)}
         />
+      )}
+
+      {/* iOS Add to Home Screen Modal */}
+      {showIosInstallModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowIosInstallModal(false)}
+        >
+          <div
+            className="hp-card rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <img src="/icon-192.png" alt="HomePulse" className="w-10 h-10 rounded-xl shadow-sm shrink-0" />
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">Install HomePulse</h3>
+                  <p className="text-xs text-[var(--text-muted)]">Add to your iPhone or iPad Home Screen</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowIosInstallModal(false)}
+                className="rounded-lg p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs text-[var(--text-secondary)]">
+              <div className="flex items-center gap-3 rounded-xl hp-well p-3">
+                <Share className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                <span>
+                  1. Tap the <strong>Share</strong> button in Safari&apos;s toolbar.
+                </span>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl hp-well p-3">
+                <PlusSquare className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                <span>
+                  2. Scroll down and tap <strong>Add to Home Screen</strong>.
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowIosInstallModal(false)}
+              className="w-full rounded-xl hp-btn-primary py-2 text-xs font-semibold cursor-pointer"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Toast */}

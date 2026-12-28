@@ -1,11 +1,49 @@
 {
-  "name": "HomePulse",
+  "id": "/",
+  "name": "HomePulse — Smart Cabin & Weather Monitor",
   "short_name": "HomePulse",
-  "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
-  ],
-  "theme_color": "#090d14",
+  "description": "Daily camera briefs, snowfall telemetry, live weather radar, forecasts, and route traffic.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#090d14",
-  "display": "standalone"
+  "theme_color": "#090d14",
+  "categories": ["weather", "utilities", "lifestyle"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Daily Brief",
+      "short_name": "Brief",
+      "description": "View today's camera brief and snow depth",
+      "url": "/?tab=brief&source=pwa-shortcut",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Forecast",
+      "short_name": "Forecast",
+      "description": "Check hourly and 7-day mountain weather",
+      "url": "/?tab=forecast&source=pwa-shortcut",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Map & Routes",
+      "short_name": "Map",
+      "description": "Live radar, route traffic, and highway webcams",
+      "url": "/?tab=map&source=pwa-shortcut",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "60-Day History",
+      "short_name": "History",
+      "description": "Review 60-day snowfall and weather history",
+      "url": "/?tab=history&source=pwa-shortcut",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
 }
