@@ -742,10 +742,30 @@ export default function HistoryView({
                 <span>Measured Sierra Snowpack Sensors</span>
               </h2>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Live ultrasonic depth gauges &amp; snow pillows ({snowSensors.sourcesChecked?.join(' + ') || 'CDEC / SNOTEL'}) — complements the Open-Meteo regional model below.
+                Live ultrasonic depth gauges &amp; snow pillows ({snowSensors.sourcesChecked?.join(' + ') || 'CDEC / SNOTEL'}) — QC-filtered and fused with elevation-adjusted models.
               </p>
             </div>
           </div>
+
+          {history?.sensorEstimate?.estimatedDepthInches != null && (
+            <div className="hp-well rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="text-[var(--text-secondary)]">
+                <span className="font-semibold text-[var(--text-primary)]">
+                  Elevation-Adjusted Estimate (~{Number(history.sensorEstimate.targetElevationFt).toLocaleString()} ft):
+                </span>{' '}
+                <span className="font-mono-num font-semibold text-[var(--accent-ice)]">
+                  {Number(history.sensorEstimate.estimatedDepthInches).toFixed(1)}&quot; snowpack
+                </span>
+                {' · '}
+                <span className="font-mono-num text-[var(--text-primary)]">
+                  24h: +{Number(history.sensorEstimate.estimated24hSnowInches || 0).toFixed(1)}&quot;
+                </span>
+              </div>
+              <span className="text-[11px] text-[var(--text-muted)] font-mono-num">
+                {history.sensorEstimate.stationCount} verified nearby {history.sensorEstimate.stationCount === 1 ? 'gauge' : 'gauges'}
+              </span>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {snowSensors.stations.map((st) => {
@@ -906,6 +926,11 @@ export default function HistoryView({
                 >
                   <div className="font-mono-num font-semibold text-[var(--text-primary)]">
                     {formatRowDate(d.date)}
+                    {d.isPartialToday && (
+                      <span className="ml-1.5 text-[10px] font-medium text-[var(--text-muted)] font-sans">
+                        (so far)
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 min-w-0">

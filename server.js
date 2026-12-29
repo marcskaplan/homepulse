@@ -668,17 +668,29 @@ app.post('/api/snow/analyze', requireAuth, analyzeRateLimit, largeJson, async (r
       return res.status(400).json({ error: err.message || 'Invalid coordinates.' });
     }
 
-    const weather = await fetchLakehouseWeather(coords.lat, coords.lon).catch(() => ({
-      snowfall24hInches: 0,
-      snowDepthInches: 0,
-      temperatureF: 32,
-      conditionLabel: 'Unavailable',
-    }));
+    const [weather, prevSnowSnap] = await Promise.all([
+      fetchLakehouseWeather(coords.lat, coords.lon).catch(() => ({
+        snowfall1hInches: 0,
+        snowfall24hInches: 0,
+        snowDepthInches: 0,
+        temperatureF: 32,
+        conditionLabel: 'Unavailable',
+      })),
+      db.collection('snowMeasurements').where('ownerId', '==', ownerId).limit(20).get().catch(() => null),
+    ]);
+    const prevRows = prevSnowSnap
+      ? prevSnowSnap.docs
+          .map((d) => d.data())
+          .sort((a, b) => String(b.measuredAt || '').localeCompare(String(a.measuredAt || '')))
+      : [];
+    const latestPrevSnow = prevRows[0] || null;
 
     const analysis = await analyzeSnowfall({
       baselineImageBase64,
       previousImageBase64,
       currentImageBase64,
+      previousTotalDepthInches: latestPrevSnow?.totalDepthInches,
+      previousMeasuredAt: latestPrevSnow?.measuredAt,
       scaleReferenceNote: scaleReferenceNote || settings.snowReferenceNote || '',
       weather,
     });
@@ -1026,7 +1038,8 @@ app.get('/api/weather', weatherRateLimit, async (req, res) => {
     return res.status(400).json({ error: err.message || 'Invalid coordinates.' });
   }
   try {
-    const weather = await fetchLakehouseWeather(coords.lat, coords.lon);
+    const forceRefresh = req.query.refresh === '1';
+    const weather = await fetchLakehouseWeather(coords.lat, coords.lon, { forceRefresh });
     return res.json(weather);
   } catch (err) {
     console.error('weather error:', err);
@@ -1168,7 +1181,7 @@ app.get('/api/weather/forecast', weatherRateLimit, async (req, res) => {
     return res.json(hit.payload);
   }
   try {
-    const payload = await fetchLakehouseForecast(coords.lat, coords.lon);
+    const payload = await fetchLakehouseForecast(coords.lat, coords.lon, { forceRefresh });
     forecastCache.set(cacheKey, { expiresAt: Date.now() + 5 * 60 * 1000, payload });
     if (forecastCache.size > 100) {
       const oldestKey = forecastCache.keys().next().value;
@@ -1198,7 +1211,7 @@ app.get('/api/weather/history', weatherRateLimit, async (req, res) => {
     return res.json(hit.payload);
   }
   try {
-    const payload = await fetchLakehouseHistory(coords.lat, coords.lon, days);
+    const payload = await fetchLakehouseHistory(coords.lat, coords.lon, days, { forceRefresh });
     historyCache.set(cacheKey, { expiresAt: Date.now() + 30 * 60 * 1000, payload });
     if (historyCache.size > 100) {
       const oldestKey = historyCache.keys().next().value;
@@ -1220,14 +1233,19 @@ app.get('/api/weather/snow-sensors', weatherRateLimit, async (req, res) => {
   } catch (err) {
     return res.status(400).json({ error: err.message || 'Invalid coordinates.' });
   }
-  const cacheKey = `${coords.lat.toFixed(2)},${coords.lon.toFixed(2)}`;
+  const elevRaw = req.query.elevFt;
+  const targetElevationFt =
+    elevRaw !== undefined && elevRaw !== '' && Number.isFinite(Number(elevRaw))
+      ? Math.round(Number(elevRaw))
+      : null;
+  const cacheKey = `${coords.lat.toFixed(2)},${coords.lon.toFixed(2)}:${targetElevationFt ?? 'auto'}`;
   const forceRefresh = req.query.refresh === '1';
   const hit = snowSensorsCache.get(cacheKey);
   if (!forceRefresh && hit && Date.now() < hit.expiresAt) {
     return res.json(hit.payload);
   }
   try {
-    const payload = await fetchSnowSensors(coords.lat, coords.lon);
+    const payload = await fetchSnowSensors(coords.lat, coords.lon, { targetElevationFt, forceRefresh });
     snowSensorsCache.set(cacheKey, { expiresAt: Date.now() + 30 * 60 * 1000, payload });
     if (snowSensorsCache.size > 100) {
       const oldestKey = snowSensorsCache.keys().next().value;
@@ -1898,14 +1916,23 @@ async function generateBriefForOwner(ownerId, requestedDateKey, { useAi = true }
   const snowRows = snowSnap.docs
     .map((d) => ({ id: d.id, ...d.data() }))
     .sort((a, b) => String(b.measuredAt || '').localeCompare(String(a.measuredAt || '')));
-  const snowMeasurement = snowRows.find((s) => s.dateKey === dateKey) || snowRows[0] || null;
-  const latestSnowThumbnail = snowRows.find((s) => s.thumbnailUrl)?.thumbnailUrl || '';
-  const baselineSnowThumbnail = snowRows.find((s) => s.baselineThumbnailUrl)?.baselineThumbnailUrl || '';
-
   const weather = await fetchLakehouseWeather(
     settings.latitude ?? 44.31,
     settings.longitude ?? -74.13
   ).catch(() => null);
+
+  const isCameraAiMeasurement = (m) =>
+    Boolean(
+      m &&
+        (m.captureSource === 'hourly_camera_ai' ||
+          m.captureSource === 'manual_camera_ai' ||
+          (m.thumbnailUrl && m.confidence && m.confidence !== 'Station Only'))
+    );
+  const dateSnowRows = snowRows.filter((s) => s.dateKey === dateKey);
+  const latestCameraSnow = dateSnowRows.find(isCameraAiMeasurement) || null;
+  const snowMeasurement = latestCameraSnow || (!weather ? dateSnowRows[0] || snowRows[0] || null : null);
+  const latestSnowThumbnail = snowRows.find((s) => s.thumbnailUrl)?.thumbnailUrl || '';
+  const baselineSnowThumbnail = snowRows.find((s) => s.baselineThumbnailUrl)?.baselineThumbnailUrl || '';
 
   const synth = await synthesizeDailyBrief({
     lakehouseName: settings.lakehouseName || 'Lakehouse',

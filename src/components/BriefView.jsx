@@ -137,9 +137,36 @@ export default function BriefView({
     return map;
   }, [cameraSnapshots]);
 
-  // Recent snowfall bars (oldest -> newest, up to 7 entries)
+  const isCameraAiMeasurement = (row) =>
+    Boolean(
+      row &&
+        (row.captureSource === 'hourly_camera_ai' ||
+          row.captureSource === 'manual_camera_ai' ||
+          (row.thumbnailUrl && row.confidence && row.confidence !== 'Station Only'))
+    );
+
+  // Recent daily snowfall bars (1 entry per calendar day, oldest -> newest, up to 7 days)
   const recapBars = useMemo(() => {
-    const recent = [...snowHistory].slice(0, 7).reverse();
+    const byDate = new Map();
+    for (const row of snowHistory) {
+      const dk = String(row?.dateKey || '').slice(0, 10);
+      if (!dk) continue;
+      const existing = byDate.get(dk);
+      if (!existing) {
+        byDate.set(dk, row);
+        continue;
+      }
+      const rowIsCam = isCameraAiMeasurement(row);
+      const exIsCam = isCameraAiMeasurement(existing);
+      if (rowIsCam && !exIsCam) {
+        byDate.set(dk, row);
+      } else if (rowIsCam === exIsCam && String(row.measuredAt || '') > String(existing.measuredAt || '')) {
+        byDate.set(dk, row);
+      }
+    }
+    const recent = Array.from(byDate.values())
+      .sort((a, b) => String(a.dateKey || '').localeCompare(String(b.dateKey || '')))
+      .slice(-7);
     const maxVal = Math.max(1, ...recent.map((r) => Number(r.newSnowInches) || 0));
     return { items: recent, maxVal };
   }, [snowHistory]);
@@ -151,6 +178,7 @@ export default function BriefView({
     snowHistory.find((s) => s.baselineThumbnailUrl)?.baselineThumbnailUrl ||
     '';
   const latestSnowEntry = snowHistory[0] || null;
+  const latestSnowIsCameraAi = isCameraAiMeasurement(latestSnowEntry);
 
   const peopleCount = brief?.countPeople ?? 0;
   const vehicleCount = brief?.countVehicles ?? 0;
@@ -187,9 +215,27 @@ export default function BriefView({
     }
   };
 
-  const freshSnow = Number(brief?.snowNewInches ?? 0);
-  const totalDepth = Number(brief?.snowTotalInches ?? 0);
-  const stationSnow = Number(brief?.snowWeatherCrossCheckInches ?? liveWeather?.snowfall24hInches ?? 0);
+  const isLatestBrief = !brief || !briefs.length || brief.dateKey === briefs[0]?.dateKey;
+  const preferCalibratedWeather = !isSample && Boolean(liveWeather) && isLatestBrief && !latestSnowIsCameraAi;
+  const freshSnow = preferCalibratedWeather
+    ? Number(liveWeather?.snowfall24hInches ?? brief?.snowNewInches ?? 0)
+    : Number(brief?.snowNewInches ?? liveWeather?.snowfall24hInches ?? 0);
+  const totalDepth = preferCalibratedWeather
+    ? Number(liveWeather?.snowDepthInches ?? brief?.snowTotalInches ?? 0)
+    : Number(brief?.snowTotalInches ?? liveWeather?.snowDepthInches ?? 0);
+  const stationSnow = Number(liveWeather?.snowfall24hInches ?? brief?.snowWeatherCrossCheckInches ?? 0);
+  const depthSublabel =
+    preferCalibratedWeather && liveWeather?.snowSource
+      ? liveWeather.elevationFt
+        ? `${liveWeather.sensorEstimate ? 'Sensors + ECMWF' : 'ECMWF + GFS'} · ~${Math.round(liveWeather.elevationFt).toLocaleString()} ft`
+        : liveWeather.snowSource
+      : latestSnowIsCameraAi
+        ? 'Camera AI estimate'
+        : 'Measured snowpack';
+  const displayedSnowNote =
+    preferCalibratedWeather && liveWeather?.sensorEstimate
+      ? `Calibrated from ${liveWeather.snowSource}${liveWeather.elevationFt ? ` at ~${Math.round(liveWeather.elevationFt).toLocaleString()} ft` : ''}${liveWeather.sensorEstimate.stationsUsed?.length ? ` (${liveWeather.sensorEstimate.stationsUsed.slice(0, 2).map((s) => `${s.name}: ${Number(s.snowDepthInches).toFixed(0)}"`).join(', ')})` : ''}.`
+      : brief?.snowNote || '';
 
   return (
     <div className="space-y-5">
@@ -321,7 +367,7 @@ export default function BriefView({
                   max={Math.max(48, Math.ceil(totalDepth * 1.35))}
                   unit='"'
                   label="Total Depth"
-                  sublabel="Measured snowpack"
+                  sublabel={depthSublabel}
                   size={128}
                   startColor="var(--accent-primary)"
                   endColor="var(--accent-warm)"
@@ -407,8 +453,8 @@ export default function BriefView({
               </div>
             )}
 
-            {brief?.snowNote && (
-              <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">{brief.snowNote}</p>
+            {displayedSnowNote && (
+              <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">{displayedSnowNote}</p>
             )}
           </div>
 

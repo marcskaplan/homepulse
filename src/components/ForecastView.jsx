@@ -279,6 +279,14 @@ export default function ForecastView({
             <p className="text-xs text-[var(--text-muted)] mt-0.5 flex flex-wrap items-center gap-x-1.5">
               <span>{lakehouseName}</span>
               {forecast?.locationLabel && <span>· Near {forecast.locationLabel}</span>}
+              {Number.isFinite(Number(forecast?.elevationFt)) && (
+                <span className="font-mono-num">· Cabin ~{Math.round(forecast.elevationFt).toLocaleString()} ft</span>
+              )}
+              {Number.isFinite(Number(summary?.currentSnowLevelFt)) && (
+                <span className="font-mono-num text-[var(--accent-ice)]">
+                  · Snow level ~{Math.round(summary.currentSnowLevelFt).toLocaleString()} ft
+                </span>
+              )}
               {current?.conditionLabel && <span>· {current.conditionLabel}</span>}
               {updatedLabel && <span className="font-mono-num">· {updatedLabel}</span>}
             </p>
@@ -365,7 +373,13 @@ export default function ForecastView({
                   max={snowGaugeMax}
                   unit='"'
                   label="Snowpack"
-                  sublabel={`+${summary?.sevenDaySnowInches ?? 0}" 7-day`}
+                  sublabel={
+                    summary?.snowDepthSource
+                      ? summary.snowDepthSource.includes('Sensors')
+                        ? 'Sensors + ECMWF'
+                        : summary.snowDepthSource
+                      : `+${summary?.sevenDaySnowInches ?? 0}" 7-day`
+                  }
                   startColor="var(--accent-ice)"
                   endColor="var(--accent-primary)"
                   formatValue={(v) => Number(v).toFixed(1)}
@@ -383,6 +397,9 @@ export default function ForecastView({
                   <div className="font-mono-num text-2xl font-semibold text-[var(--text-primary)] mt-0.5">
                     {summary?.next24hSnowInches ?? 0}&quot;
                   </div>
+                  {summary?.snowSource && (
+                    <div className="text-[10px] text-[var(--text-muted)] mt-0.5">{summary.snowSource}</div>
+                  )}
                 </div>
                 <Snowflake className="w-5 h-5 text-[var(--accent-ice)] opacity-80" />
               </div>
@@ -395,6 +412,11 @@ export default function ForecastView({
                   <div className="font-mono-num text-2xl font-semibold text-[var(--accent-primary)] mt-0.5">
                     {summary?.sevenDaySnowInches ?? 0}&quot;
                   </div>
+                  {Number.isFinite(Number(summary?.currentSnowLevelFt)) && (
+                    <div className="text-[10px] text-[var(--text-muted)] mt-0.5 font-mono-num">
+                      Snow level ~{Math.round(summary.currentSnowLevelFt).toLocaleString()} ft
+                    </div>
+                  )}
                 </div>
                 <Snowflake className="w-5 h-5 text-[var(--accent-primary)] opacity-80" />
               </div>

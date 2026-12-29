@@ -170,8 +170,8 @@ export default function SnowCharts({
               ? Math.max(0, Number(row.weatherDepthInches))
               : null,
         tempF: Number.isFinite(Number(row.temperatureF)) ? Number(row.temperatureF) : existing.tempF,
-        cameraRate: cameraAi && hourlyRate !== null ? hourlyRate : existing.cameraRate ?? hourlyRate,
-        cameraDepth: depth !== null ? depth : existing.cameraDepth,
+        cameraRate: cameraAi && hourlyRate !== null ? hourlyRate : existing.cameraRate,
+        cameraDepth: cameraAi && depth !== null ? depth : existing.cameraDepth,
         hasCameraAi: cameraAi || existing.hasCameraAi,
         thumbnailUrl: row.thumbnailUrl || existing.thumbnailUrl,
         measuredAt: row.measuredAt || existing.measuredAt,
@@ -675,7 +675,7 @@ export default function SnowCharts({
                   <span className="w-2.5 h-2.5 rounded-xs" style={{ background: 'var(--accent-ice)' }} /> Camera AI (in/hr)
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs" style={{ background: 'var(--accent-warm)' }} /> Nearby Station (in/hr)
+                  <span className="w-2.5 h-2.5 rounded-xs" style={{ background: 'var(--accent-warm)' }} /> {liveWeather?.snowSource || 'Calibrated Station'} (in/hr)
                 </span>
               </>
             )}
@@ -685,7 +685,7 @@ export default function SnowCharts({
                   <span className="w-4 h-0.5" style={{ background: 'var(--accent-ice)' }} /> Snowpack Depth (in)
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-4 h-0.5 border-t-2 border-dashed" style={{ borderColor: 'var(--accent-warm)' }} /> Station Depth
+                  <span className="w-4 h-0.5 border-t-2 border-dashed" style={{ borderColor: 'var(--accent-warm)' }} /> {liveWeather?.sensorEstimate ? 'Sensors + ECMWF Depth' : 'Model Depth'}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full" style={{ background: 'var(--accent-warm)' }} /> Click point for photo
